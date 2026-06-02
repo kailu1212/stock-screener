@@ -1,0 +1,72 @@
+# backend/models.py
+from datetime import datetime, date
+from typing import Optional
+from sqlalchemy import String, Float, Integer, Date, DateTime, Text, UniqueConstraint
+from sqlalchemy.orm import Mapped, mapped_column
+from backend.database import Base
+
+class Stock(Base):
+    __tablename__ = "stocks"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    symbol: Mapped[str] = mapped_column(String(10), unique=True, nullable=False)
+    name: Mapped[str] = mapped_column(String(50), nullable=False)
+    market: Mapped[Optional[str]] = mapped_column(String(10))
+    industry: Mapped[Optional[str]] = mapped_column(String(50))
+    updated_at: Mapped[Optional[datetime]] = mapped_column(DateTime)
+
+class StockPrice(Base):
+    __tablename__ = "stock_prices"
+    __table_args__ = (UniqueConstraint("symbol", "date"),)
+    id: Mapped[int] = mapped_column(primary_key=True)
+    symbol: Mapped[str] = mapped_column(String(10), nullable=False)
+    date: Mapped[date] = mapped_column(Date, nullable=False)
+    open: Mapped[Optional[float]] = mapped_column(Float)
+    high: Mapped[Optional[float]] = mapped_column(Float)
+    low: Mapped[Optional[float]] = mapped_column(Float)
+    close: Mapped[Optional[float]] = mapped_column(Float)
+    volume: Mapped[Optional[int]] = mapped_column(Integer)
+
+class Fundamental(Base):
+    __tablename__ = "fundamentals"
+    __table_args__ = (UniqueConstraint("symbol", "period"),)
+    id: Mapped[int] = mapped_column(primary_key=True)
+    symbol: Mapped[str] = mapped_column(String(10), nullable=False)
+    period: Mapped[str] = mapped_column(String(10), nullable=False)
+    revenue: Mapped[Optional[float]] = mapped_column(Float)
+    revenue_yoy: Mapped[Optional[float]] = mapped_column(Float)
+    gross_margin: Mapped[Optional[float]] = mapped_column(Float)
+    operating_margin: Mapped[Optional[float]] = mapped_column(Float)
+    net_margin: Mapped[Optional[float]] = mapped_column(Float)
+    eps: Mapped[Optional[float]] = mapped_column(Float)
+    eps_forecast: Mapped[Optional[float]] = mapped_column(Float)
+
+class Chip(Base):
+    __tablename__ = "chips"
+    __table_args__ = (UniqueConstraint("symbol", "date"),)
+    id: Mapped[int] = mapped_column(primary_key=True)
+    symbol: Mapped[str] = mapped_column(String(10), nullable=False)
+    date: Mapped[date] = mapped_column(Date, nullable=False)
+    foreign_net: Mapped[Optional[int]] = mapped_column(Integer)
+    trust_net: Mapped[Optional[int]] = mapped_column(Integer)
+    dealer_net: Mapped[Optional[int]] = mapped_column(Integer)
+    margin_balance: Mapped[Optional[int]] = mapped_column(Integer)
+    short_balance: Mapped[Optional[int]] = mapped_column(Integer)
+    margin_ratio: Mapped[Optional[float]] = mapped_column(Float)
+    top1000_ratio: Mapped[Optional[float]] = mapped_column(Float)
+
+class Watchlist(Base):
+    __tablename__ = "watchlist"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    symbol: Mapped[str] = mapped_column(String(10), unique=True, nullable=False)
+    note: Mapped[Optional[str]] = mapped_column(Text)
+    added_at: Mapped[datetime] = mapped_column(DateTime, default=datetime.utcnow)
+
+class SyncLog(Base):
+    __tablename__ = "sync_logs"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    sync_type: Mapped[str] = mapped_column(String(20), nullable=False)
+    status: Mapped[str] = mapped_column(String(10), nullable=False)
+    records: Mapped[Optional[int]] = mapped_column(Integer)
+    error_msg: Mapped[Optional[str]] = mapped_column(Text)
+    started_at: Mapped[Optional[datetime]] = mapped_column(DateTime)
+    finished_at: Mapped[Optional[datetime]] = mapped_column(DateTime)
