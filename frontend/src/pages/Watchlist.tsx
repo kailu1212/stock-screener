@@ -22,8 +22,12 @@ export function Watchlist() {
 
   const handleRemove = async (symbol: string) => {
     if (!confirm(`確定移除 ${symbol}？`)) return;
-    await watchlistApi.remove(symbol);
-    setItems(prev => prev.filter(i => i.symbol !== symbol));
+    try {
+      await watchlistApi.remove(symbol);
+      setItems(prev => prev.filter(i => i.symbol !== symbol));
+    } catch {
+      alert('移除失敗，請稍後再試');
+    }
   };
 
   return (

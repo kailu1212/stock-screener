@@ -27,7 +27,8 @@ export function Scanner() {
     try {
       await watchlistApi.add(symbol);
       alert(`${symbol} 已加入觀察清單`);
-    } catch {
+    } catch (e) {
+      console.error('Add watchlist failed:', e);
       alert('加入失敗（可能已存在）');
     }
   };
