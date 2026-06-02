@@ -1,5 +1,5 @@
 # backend/models.py
-from datetime import datetime, date
+from datetime import datetime, date, timezone
 from typing import Optional
 from sqlalchemy import String, Float, Integer, Date, DateTime, Text, UniqueConstraint
 from sqlalchemy.orm import Mapped, mapped_column
@@ -59,7 +59,7 @@ class Watchlist(Base):
     id: Mapped[int] = mapped_column(primary_key=True)
     symbol: Mapped[str] = mapped_column(String(10), unique=True, nullable=False)
     note: Mapped[Optional[str]] = mapped_column(Text)
-    added_at: Mapped[datetime] = mapped_column(DateTime, default=datetime.utcnow)
+    added_at: Mapped[datetime] = mapped_column(DateTime, default=lambda: datetime.now(timezone.utc))
 
 class SyncLog(Base):
     __tablename__ = "sync_logs"
