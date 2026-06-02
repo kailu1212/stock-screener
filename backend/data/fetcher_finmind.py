@@ -51,7 +51,7 @@ def _merge_chips(symbol: str, inst_df, margin_df) -> list[dict]:
         for _, row in margin_df.iterrows():
             d = str(row["date"])[:10]
             if d not in result:
-                result[d] = {"symbol": symbol, "date": d, "foreign_net": None, "trust_net": None, "dealer_net": None}
+                result[d] = {"symbol": symbol, "date": d, "foreign_net": 0, "trust_net": 0, "dealer_net": 0}
             result[d]["margin_balance"] = int(row.get("MarginPurchaseBalance", 0))
             result[d]["short_balance"] = int(row.get("ShortSaleBalance", 0))
             mb = result[d].get("margin_balance", 1) or 1
