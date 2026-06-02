@@ -95,7 +95,7 @@ CREATE TABLE chips (
     margin_balance  INTEGER,   -- 融資餘額
     short_balance   INTEGER,   -- 融券餘額
     margin_ratio    REAL,      -- 券資比
-    top1000_ratio   REAL,      -- 千張大戶持股比率
+    top1000_ratio   REAL,      -- 千張大戶持股比率（每週五更新，非每日）
     UNIQUE(symbol, date)
 );
 ```
@@ -107,6 +107,19 @@ CREATE TABLE watchlist (
     symbol      TEXT NOT NULL UNIQUE,
     note        TEXT,
     added_at    DATETIME DEFAULT CURRENT_TIMESTAMP
+);
+```
+
+### sync_logs
+```sql
+CREATE TABLE sync_logs (
+    id          INTEGER PRIMARY KEY,
+    sync_type   TEXT NOT NULL,   -- "prices" | "chips" | "fundamentals" | "manual"
+    status      TEXT NOT NULL,   -- "success" | "failed" | "partial"
+    records     INTEGER,         -- 更新筆數
+    error_msg   TEXT,
+    started_at  DATETIME,
+    finished_at DATETIME
 );
 ```
 
@@ -241,7 +254,7 @@ frontend/
 **個股詳情頁（StockDetail）**
 - 左側：K 線圖（TradingView），底部可切換 KD / RSI / MACD
 - 右側：三個指標卡片（基本面 / 籌碼面 / 技術面）
-- 頂部：股票名稱、即時股價、外部連結（Yahoo Finance）
+- 頂部：股票名稱、最新收盤股價、外部連結（Yahoo Finance）
 
 ---
 
@@ -252,7 +265,7 @@ frontend/
 | 每日 16:00 | 抓取當日收盤價（yfinance） |
 | 每日 18:00 | 抓取三大法人、融資券（FinMind，待交易所公布） |
 | 每月 10 日 | 抓取上月月營收（FinMind） |
-| 每季財報公布後 | 抓取毛利率、EPS（FinMind） |
+| 每季（1/3/5/8 月 15 日）| 抓取毛利率、EPS（FinMind，財報公布後約 45 天） |
 | 手動觸發 | `POST /sync/trigger`，前端「手動刷新」按鈕 |
 
 ---
