@@ -1,6 +1,6 @@
 from fastapi import APIRouter, Depends, BackgroundTasks
 from sqlalchemy.orm import Session
-from backend.database import get_db
+from backend.database import get_db, SessionLocal
 from backend.models import SyncLog
 from backend.data.sync import sync_prices, sync_chips
 
@@ -20,9 +20,13 @@ def sync_status(db: Session = Depends(get_db)):
     ]
 
 @router.post("/trigger")
-def trigger_sync(background_tasks: BackgroundTasks, db: Session = Depends(get_db)):
+def trigger_sync(background_tasks: BackgroundTasks):
     def run_all():
-        sync_prices(db)
-        sync_chips(db)
+        db = SessionLocal()
+        try:
+            sync_prices(db)
+            sync_chips(db)
+        finally:
+            db.close()
     background_tasks.add_task(run_all)
     return {"message": "Sync triggered in background"}
