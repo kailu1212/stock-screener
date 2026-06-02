@@ -1,7 +1,6 @@
 import yfinance as yf
 import pandas as pd
 from datetime import date
-from typing import Optional
 
 
 def fetch_prices(symbol: str, start: date, end: date) -> list[dict]:
@@ -15,10 +14,10 @@ def fetch_prices(symbol: str, start: date, end: date) -> list[dict]:
         {
             "symbol": symbol,
             "date": d,
-            "open": row.get("Open"),
-            "high": row.get("High"),
-            "low": row.get("Low"),
-            "close": row.get("Close"),
+            "open": row["Open"],
+            "high": row["High"],
+            "low": row["Low"],
+            "close": row["Close"],
             "volume": int(row.get("Volume", 0)),
         }
         for d, row in df.iterrows()
