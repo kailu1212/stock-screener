@@ -67,6 +67,7 @@ export function StockDetail() {
     try {
       await watchlistApi.add(symbol, listName);
       setWatchlistStatus('added');
+      setTimeout(() => setWatchlistStatus('idle'), 1500);
     } catch {
       setWatchlistStatus('error');
       setTimeout(() => setWatchlistStatus('idle'), 2000);

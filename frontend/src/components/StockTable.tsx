@@ -59,6 +59,7 @@ const pctColor = (v: number | null) =>
 export function StockTable({ data, watchLists, onAddWatchlist }: Props) {
   const [sorting, setSorting] = useState<SortingState>([]);
   const [pickerSymbol, setPickerSymbol] = useState<string | null>(null);
+  const [pickerPos, setPickerPos] = useState<{ x: number; y: number } | null>(null);
   const navigate = useNavigate();
 
   const columns = [
@@ -211,22 +212,31 @@ export function StockTable({ data, watchLists, onAddWatchlist }: Props) {
         };
 
         return (
-          <div className="relative">
+          <div>
             <button
               className="text-xs bg-[#7c83fd] text-white px-2 py-0.5 rounded hover:opacity-80"
-              onClick={() => {
+              onClick={e => {
                 if (lists.length <= 1) {
                   handleAdd(lists[0] ?? '預設');
                 } else {
+                  const rect = e.currentTarget.getBoundingClientRect();
+                  setPickerPos({ x: rect.right, y: rect.bottom });
                   setPickerSymbol(isOpen ? null : sym);
                 }
               }}
             >
               ⭐加入
             </button>
-            {isOpen && (
+            {isOpen && pickerPos && (
               <div
-                className="absolute right-0 top-6 z-50 bg-[#1a1a2e] border border-[#2a2a4a] rounded-lg shadow-xl py-1 min-w-[100px]"
+                style={{
+                  position: 'fixed',
+                  left: pickerPos.x,
+                  top: pickerPos.y + 4,
+                  zIndex: 9999,
+                  transform: 'translateX(-100%)',
+                }}
+                className="bg-[#1a1a2e] border border-[#2a2a4a] rounded-lg shadow-xl py-1 min-w-[100px]"
                 onMouseLeave={() => setPickerSymbol(null)}
               >
                 {lists.map(l => (
