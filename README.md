@@ -1,6 +1,6 @@
 # 台股選股工具 Stock Screener
 
-台股三步驟選股系統，整合基本面、技術面、籌碼面，協助快速找出具潛力的標的。
+台股三步驟選股系統，整合基本面、技術面、籌碼面，協助快速找出具潛力的標的。支援 RWD 手機介面，可透過 Cloudflare Tunnel 從外部裝置存取。
 
 ## 功能
 
@@ -10,6 +10,7 @@
 - **資金流向**：近 5 日 / 近 20 日族群外資、投信買賣超熱圖
 - **觀察清單**：加入追蹤、批次刪除、族群標籤
 - **個股詳情**：K 線圖（MA5/20/60）、KD、RSI、MACD、公司基本資料
+- **手機支援**：RWD 響應式介面，底部導覽列，篩選面板可收合
 
 ## 資料來源
 
@@ -47,8 +48,10 @@ FINMIND_TOKEN=your_token_here
 docker compose up -d
 ```
 
-- 前端：http://localhost:5173
-- 後端 API：http://localhost:8000
+服務啟動後透過 nginx 單一入口存取：
+
+- 本機：http://localhost
+- API：http://localhost/api/...
 
 ### 4. 首次資料初始化
 
@@ -57,20 +60,68 @@ docker compose up -d
 1. **補齊全市場歷史**（Sidebar）— 抓近 3 個月歷史 K 線，約 18 分鐘
 2. **📥 補歷史**（資金流向頁面）— 補籌碼歷史，約 1 分鐘
 
-之後每日收盤後（13:35）系統會自動同步當日資料。
+之後每日收盤後（13:35 TST）系統會自動同步當日資料。
 
 ## 技術架構
 
 ```
+外部存取（手機 / 瀏覽器）
+    └─ Cloudflare Tunnel（固定域名，HTTPS）
+        └─ nginx :80（單一入口）
+            ├─ /api/* → backend :8000（FastAPI）
+            └─ /*     → frontend :5173（Vite + React）
+
 frontend/          React + TypeScript + TailwindCSS + Vite
 backend/
   routers/         FastAPI endpoints
   data/            TWSE / TPEx / FinMind 資料抓取
   indicators/      技術指標計算（MA、KD、RSI、MACD）
   screener/        三步驟選股 pipeline + 評分系統
+nginx/
+  nginx.conf       反向代理設定
 stock_screener.db  SQLite（單機版）
 monitor_sync.sh    收盤後自動同步腳本
 ```
+
+## 外部存取（Cloudflare Tunnel）
+
+讓手機或任何裝置透過固定 HTTPS URL 存取本機服務，無需 VPN 或開放 port：
+
+### 設定步驟
+
+1. 安裝 cloudflared：
+   ```bash
+   brew install cloudflare/cloudflare/cloudflared
+   ```
+
+2. 登入 Cloudflare 並建立 Named Tunnel：
+   ```bash
+   cloudflared tunnel login
+   cloudflared tunnel create stock-screener
+   ```
+
+3. 設定 DNS 路由（將你的域名指向 tunnel）：
+   ```bash
+   cloudflared tunnel route dns stock-screener your-subdomain.yourdomain.com
+   ```
+
+4. 建立 tunnel 設定檔 `~/.cloudflared/config.yml`：
+   ```yaml
+   tunnel: <TUNNEL_ID>
+   credentials-file: ~/.cloudflared/<TUNNEL_ID>.json
+   ingress:
+     - hostname: your-subdomain.yourdomain.com
+       service: http://localhost:80
+     - service: http_status:404
+   ```
+
+5. 安裝為系統服務（開機自動啟動）：
+   ```bash
+   sudo cloudflared service install
+   sudo launchctl start com.cloudflare.cloudflared
+   ```
+
+> **費用**：Cloudflare Named Tunnel 完全免費，只需自備域名（Porkbun、Namecheap 等 $1–10/年）。
 
 ## 自動同步
 
@@ -89,7 +140,7 @@ bash monitor_sync.sh &
 cd backend && source venv/bin/activate
 pytest tests/
 
-# 前端開發模式
+# 前端開發模式（直接連後端，不經 nginx）
 cd frontend && npm run dev
 ```
 
@@ -98,3 +149,4 @@ cd frontend && npm run dev
 - `.env` 檔案已加入 `.gitignore`，不會被推上 Git
 - FinMind token 請妥善保存於密碼管理器，勿直接寫在程式碼中
 - SQLite 僅適合單機使用，多人部署請改用 PostgreSQL
+- Cloudflare Tunnel 設定檔（`~/.cloudflared/`）含私鑰，請勿上傳 Git
