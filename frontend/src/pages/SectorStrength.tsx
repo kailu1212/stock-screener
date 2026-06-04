@@ -244,7 +244,12 @@ export function SectorStrength() {
       {loading ? (
         <div className="text-gray-500 text-sm py-12 text-center">計算中...</div>
       ) : data.length === 0 ? (
-        <div className="text-gray-500 text-sm py-12 text-center">尚無資料，請確認籌碼與股價資料已更新</div>
+        <div className="text-gray-500 text-sm py-12 text-center space-y-1">
+          <div>尚無資料</div>
+          <div className="text-xs text-gray-600">
+            籌碼資料（法人連買、共識）每日約 <span className="text-gray-400">15:35</span> 自動同步
+          </div>
+        </div>
       ) : (
         <div className="flex flex-col gap-4">
 

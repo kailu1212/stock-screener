@@ -71,6 +71,16 @@ def trigger_fundamentals_sync():
     return {"message": "Fundamentals sync triggered in background"}
 
 
+@router.post("/chips")
+def trigger_chips_sync():
+    """同步今日三大法人買賣超（TWSE T86，約 15:30 TST 後才有資料）。"""
+    def run_chips(db):
+        sync_chips(db)
+        sync_margin(db)
+    _bg(run_chips)
+    return {"message": "Chips sync triggered in background"}
+
+
 @router.post("/chips-history")
 def trigger_chips_history_sync():
     """用 FinMind 補齊主要 63 支股票近 3 個月歷史三大法人資料。約需 1 分鐘。"""

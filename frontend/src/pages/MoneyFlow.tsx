@@ -126,8 +126,12 @@ export function MoneyFlow() {
       {loading ? (
         <div className="text-gray-500 text-sm py-8 text-center">載入中...</div>
       ) : data.length === 0 ? (
-        <div className="text-gray-500 text-sm py-8 text-center">
-          尚無籌碼資料，請先執行手動刷新或等待每日 15:30 自動更新。
+        <div className="text-gray-500 text-sm py-8 text-center space-y-1">
+          <div>尚無籌碼資料</div>
+          <div className="text-xs text-gray-600">
+            TWSE 三大法人資料每日約 <span className="text-gray-400">15:30</span> 發布，系統將於 <span className="text-gray-400">15:35</span> 自動同步
+          </div>
+          <div className="text-xs text-gray-600">首次使用請點「📥 補歷史」取得近 3 個月資料</div>
         </div>
       ) : (
         <div className="flex flex-col gap-4">

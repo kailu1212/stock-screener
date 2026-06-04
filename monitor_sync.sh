@@ -1,6 +1,7 @@
 #!/bin/bash
 # Autonomous sync monitor — runs until killed
-# Triggers price/chips/PE sync AFTER market close (13:35 TST = UTC 05:35)
+# 13:35 TST (UTC 05:35): prices / PE / sector (available right after close)
+# 15:35 TST (UTC 07:35): chips / margin (TWSE T86 publishes ~15:30 TST)
 # Monitors fundamentals-all and restarts if stalled (no progress for 30 min)
 
 API="http://localhost:8000"
@@ -53,21 +54,25 @@ exit(0 if hits else 1)
 " 2>/dev/null
 }
 
-# After market close: UTC 05:35+ (13:35 TST)
-# TWSE closes at 13:30, data published ~15 min after
+# 13:35 TST = UTC 05:35 — prices available right after close
 is_after_close() {
-  local utc_hour utc_min utc_total
-  utc_hour=$(date -u '+%H')
-  utc_min=$(date -u '+%M')
-  utc_total=$((utc_hour * 60 + utc_min))
-  # 05:35 UTC = 335 min
+  local utc_total
+  utc_total=$(( $(date -u '+%H') * 60 + $(date -u '+%M') ))
   [ $utc_total -ge 335 ] && [ $utc_total -le 1440 ]
+}
+
+# 15:35 TST = UTC 07:35 — TWSE T86 chips data published ~15:30
+is_after_chips_time() {
+  local utc_total
+  utc_total=$(( $(date -u '+%H') * 60 + $(date -u '+%M') ))
+  [ $utc_total -ge 455 ] && [ $utc_total -le 1440 ]
 }
 
 log "Sync monitor started"
 FUNDAMENTALS_LAST_RECORDS=0
 FUNDAMENTALS_LAST_CHECK=$(date -u '+%s')
 CLOSE_SYNC_DONE=false
+CHIPS_SYNC_DONE=false
 
 while true; do
   ensure_backend
@@ -89,19 +94,28 @@ while true; do
     FUNDAMENTALS_LAST_CHECK=$now
   fi
 
-  # --- After close (13:35 TST / UTC 05:35): trigger all daily syncs once ---
+  # --- 13:35 TST (UTC 05:35): prices / PE / sector / financials ---
   if is_after_close && [ "$CLOSE_SYNC_DONE" = "false" ]; then
-    log "Market closed — triggering prices, chips, PE, sector, financials..."
-    curl -sf -X POST "$API/sync/trigger" >/dev/null
-    sleep 60
+    log "Market closed — triggering prices, PE, sector, financials..."
+    curl -sf -X POST "$API/sync/prices" >/dev/null
+    sleep 30
     curl -sf -X POST "$API/sync/financials-all" >/dev/null
     CLOSE_SYNC_DONE=true
-    log "Post-close sync triggered"
+    log "Post-close price sync triggered"
   fi
 
-  # Reset flag at UTC midnight
+  # --- 15:35 TST (UTC 07:35): chips / margin (T86 published ~15:30) ---
+  if is_after_chips_time && [ "$CHIPS_SYNC_DONE" = "false" ]; then
+    log "Chips data available — triggering chips + margin sync..."
+    curl -sf -X POST "$API/sync/chips" >/dev/null
+    CHIPS_SYNC_DONE=true
+    log "Chips sync triggered"
+  fi
+
+  # Reset flags at UTC midnight
   if [ "$utc_hour" = "00" ] && [ "$utc_min" -lt "05" ]; then
     CLOSE_SYNC_DONE=false
+    CHIPS_SYNC_DONE=false
   fi
 
   # Status report every 15 min
