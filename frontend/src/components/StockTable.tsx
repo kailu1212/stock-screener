@@ -145,14 +145,14 @@ export function StockTable({ data, onAddWatchlist }: Props) {
 
   return (
     <div className="overflow-x-auto">
-      <table className="w-full text-sm">
+      <table className="w-full text-xs md:text-sm">
         <thead>
           {table.getHeaderGroups().map(hg => (
             <tr key={hg.id} className="bg-[#2a2a4a] text-gray-400 text-xs">
               {hg.headers.map(h => (
                 <th
                   key={h.id}
-                  className="px-3 py-2 text-left cursor-pointer select-none hover:text-white"
+                  className="px-2 md:px-3 py-2 text-left cursor-pointer select-none hover:text-white whitespace-nowrap"
                   onClick={h.column.getToggleSortingHandler()}
                 >
                   {flexRender(h.column.columnDef.header, h.getContext())}
@@ -166,7 +166,7 @@ export function StockTable({ data, onAddWatchlist }: Props) {
           {table.getRowModel().rows.map(row => (
             <tr key={row.id} className="border-t border-[#2a2a4a] hover:bg-[#2a2a4a]/50 transition-colors">
               {row.getVisibleCells().map(cell => (
-                <td key={cell.id} className="px-3 py-2">
+                <td key={cell.id} className="px-2 md:px-3 py-1.5 md:py-2 whitespace-nowrap">
                   {flexRender(cell.column.columnDef.cell, cell.getContext())}
                 </td>
               ))}

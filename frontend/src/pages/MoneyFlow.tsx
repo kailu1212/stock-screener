@@ -90,7 +90,7 @@ export function MoneyFlow() {
   const topSell = [...data].sort((a, b) => a.total_net - b.total_net).filter(r => r.total_net < 0).slice(0, 5);
 
   return (
-    <div className="flex-1 p-6 overflow-auto">
+    <div className="flex-1 p-3 md:p-6 overflow-auto">
       <div className="flex items-baseline gap-3 mb-4">
         <h1 className="text-lg font-bold text-white">💰 資金流向</h1>
         {lastUpdated && <span className="text-xs text-gray-500">籌碼更新：{lastUpdated}</span>}

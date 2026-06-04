@@ -85,7 +85,7 @@ export function Scanner() {
   };
 
   return (
-    <div className="flex-1 p-6 overflow-auto">
+    <div className="flex-1 p-3 md:p-6 overflow-auto">
       <div className="flex items-baseline gap-3 mb-4">
         <h1 className="text-lg font-bold text-white">🔍 全市場掃描</h1>
         {lastUpdated && (

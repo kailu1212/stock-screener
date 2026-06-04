@@ -1,6 +1,6 @@
-// frontend/src/App.tsx
 import { BrowserRouter, Routes, Route, Navigate } from 'react-router-dom';
 import { Sidebar } from './components/Sidebar';
+import { BottomNav } from './components/BottomNav';
 import { Scanner } from './pages/Scanner';
 import { Watchlist } from './pages/Watchlist';
 import { StockDetail } from './pages/StockDetail';
@@ -11,8 +11,11 @@ export default function App() {
   return (
     <BrowserRouter>
       <div className="flex min-h-screen bg-bg">
-        <Sidebar />
-        <main className="flex-1 overflow-hidden">
+        {/* Desktop sidebar */}
+        <div className="hidden md:block">
+          <Sidebar />
+        </div>
+        <main className="flex-1 overflow-hidden pb-14 md:pb-0">
           <Routes>
             <Route path="/" element={<Navigate to="/scanner" replace />} />
             <Route path="/scanner" element={<Scanner />} />
@@ -22,6 +25,10 @@ export default function App() {
             <Route path="/stock/:symbol" element={<StockDetail />} />
           </Routes>
         </main>
+        {/* Mobile bottom nav */}
+        <div className="md:hidden">
+          <BottomNav />
+        </div>
       </div>
     </BrowserRouter>
   );

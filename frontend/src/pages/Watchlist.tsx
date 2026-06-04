@@ -79,7 +79,7 @@ export function Watchlist() {
   const allSelected = items.length > 0 && selected.size === items.length;
 
   return (
-    <div className="flex-1 p-6 overflow-auto">
+    <div className="flex-1 p-3 md:p-6 overflow-auto">
       <div className="flex items-center justify-between mb-4 flex-wrap gap-2">
         <h1 className="text-lg font-bold text-white">
           ⭐ 觀察清單

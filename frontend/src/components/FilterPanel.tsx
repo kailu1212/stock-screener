@@ -188,6 +188,7 @@ export function FilterPanel({ onSubmit, loading, initialParams }: Props) {
   const [params, setParams] = useState<ScreenerParams>(initialParams ?? EMPTY_PARAMS);
   const [open, setOpen] = useState({ 1: true, 2: true, 3: true });
   const [activePreset, setActivePreset] = useState<string>('全部顯示');
+  const [panelOpen, setPanelOpen] = useState(false);
 
   // 不需要同步 activePreset 到 initialParams — 只影響按鈕高亮，不影響篩選結果
   const activePresetData = PRESETS.find(p => p.label === activePreset);
@@ -238,7 +239,21 @@ export function FilterPanel({ onSubmit, loading, initialParams }: Props) {
   );
 
   return (
-    <div className="bg-[#1a1a2e] border border-[#2a2a4a] rounded-lg p-4 flex flex-col gap-3">
+    <div className="bg-[#1a1a2e] border border-[#2a2a4a] rounded-lg flex flex-col">
+
+      {/* Mobile toggle header */}
+      <button
+        className="md:hidden flex items-center justify-between px-4 py-3 text-sm text-gray-300"
+        onClick={() => setPanelOpen(v => !v)}
+      >
+        <span className="font-medium">
+          {activePreset ? `✓ ${activePreset}` : '篩選條件'}
+          {params.sectors.length > 0 && <span className="ml-1.5 text-[#7c83fd] text-xs">+{params.sectors.length}族群</span>}
+        </span>
+        <span className="text-gray-500 text-xs">{panelOpen ? '▲ 收起' : '▼ 展開'}</span>
+      </button>
+
+      <div className={`p-4 flex flex-col gap-3 ${panelOpen ? 'block' : 'hidden'} md:block`}>
 
       {/* 快速策略 */}
       <div>
@@ -418,6 +433,19 @@ export function FilterPanel({ onSubmit, loading, initialParams }: Props) {
           onClick={() => onSubmit(params)}
           disabled={loading}
           className="self-start mt-1 bg-[#7c83fd] text-white px-6 py-2 rounded-md text-sm hover:opacity-90 disabled:opacity-50 transition-opacity"
+        >
+          {loading ? '篩選中...' : '🔍 執行篩選'}
+        </button>
+      </div>
+
+      </div>{/* end collapsible inner */}
+
+      {/* Mobile: always-visible quick run button when panel is closed */}
+      <div className="md:hidden px-4 pb-3">
+        <button
+          onClick={() => onSubmit(params)}
+          disabled={loading}
+          className="w-full bg-[#7c83fd] text-white py-2 rounded-md text-sm hover:opacity-90 disabled:opacity-50 transition-opacity"
         >
           {loading ? '篩選中...' : '🔍 執行篩選'}
         </button>
