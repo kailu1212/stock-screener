@@ -75,9 +75,10 @@ export function Scanner() {
   };
 
   const handleAddWatchlist = async (symbol: string) => {
+    const owner = localStorage.getItem('watchlist_owner') || '訪客';
     try {
-      await watchlistApi.add(symbol);
-      alert(`${symbol} 已加入觀察清單`);
+      await watchlistApi.add(symbol, owner);
+      alert(`${symbol} 已加入「${owner}」的觀察清單`);
     } catch (e) {
       console.error('Add watchlist failed:', e);
       alert('加入失敗（可能已存在）');

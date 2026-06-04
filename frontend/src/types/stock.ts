@@ -57,6 +57,7 @@ export interface ScreenerParams {
 
 export interface WatchlistItem {
   symbol: string;
+  owner: string;
   note: string | null;
   added_at: string;
 }

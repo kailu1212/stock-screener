@@ -52,9 +52,10 @@ export function StockDetail() {
 
   const handleAddWatchlist = async () => {
     if (!symbol || watchlistStatus === 'adding') return;
+    const owner = localStorage.getItem('watchlist_owner') || '訪客';
     setWatchlistStatus('adding');
     try {
-      await watchlistApi.add(symbol);
+      await watchlistApi.add(symbol, owner);
       setWatchlistStatus('added');
     } catch {
       setWatchlistStatus('error');

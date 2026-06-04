@@ -1,4 +1,4 @@
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, Depends, HTTPException, Query
 from sqlalchemy.orm import Session
 from sqlalchemy import text as sa_text
 from pydantic import BaseModel
@@ -10,22 +10,34 @@ router = APIRouter(prefix="/watchlist", tags=["watchlist"])
 
 class WatchlistAdd(BaseModel):
     symbol: str
+    owner: str = "預設"
     note: Optional[str] = None
 
+class BatchDeleteBody(BaseModel):
+    symbols: List[str]
+    owner: str = "預設"
+
+@router.get("/owners")
+def get_owners(db: Session = Depends(get_db)):
+    rows = db.execute(sa_text("SELECT DISTINCT owner FROM watchlist ORDER BY owner")).fetchall()
+    return [r[0] for r in rows]
+
 @router.get("/")
-def get_watchlist(db: Session = Depends(get_db)):
-    items = db.query(Watchlist).all()
+def get_watchlist(owner: Optional[str] = Query(None), db: Session = Depends(get_db)):
+    query = db.query(Watchlist)
+    if owner:
+        query = query.filter_by(owner=owner)
+    items = query.all()
     if not items:
         return []
-    symbols = [w.symbol for w in items]
-    note_map = {w.symbol: w.note for w in items}
-    added_map = {w.symbol: w.added_at for w in items}
+    symbols = list({w.symbol for w in items})
+    note_map = {(w.symbol, w.owner): w.note for w in items}
+    added_map = {(w.symbol, w.owner): w.added_at for w in items}
+    owner_map = {(w.symbol, w.owner): w.owner for w in items}
 
-    # 動態展開 IN 子句（SQLite 不支援 :syms tuple 綁定）
     in_clause = ", ".join(f":s{i}" for i in range(len(symbols)))
     params = {f"s{i}": sym for i, sym in enumerate(symbols)}
 
-    # 最新兩日股價（計算漲跌幅用）
     rows = db.execute(sa_text(f"""
         SELECT p.symbol, s.name, p.close, p.volume, p.date, s.industry
         FROM stock_prices p
@@ -35,7 +47,6 @@ def get_watchlist(db: Session = Depends(get_db)):
         ORDER BY p.symbol, p.date DESC
     """), params).fetchall()
 
-    # 取每支最新兩筆
     price_map: dict = {}
     for r in rows:
         sym = r[0]
@@ -44,7 +55,6 @@ def get_watchlist(db: Session = Depends(get_db)):
         elif price_map[sym]["prev_close"] is None:
             price_map[sym]["prev_close"] = r[2]
 
-    # 最新籌碼
     chip_rows = db.execute(sa_text(f"""
         SELECT c.symbol, c.foreign_net, c.trust_net, c.dealer_net
         FROM chips c
@@ -55,7 +65,8 @@ def get_watchlist(db: Session = Depends(get_db)):
     chip_map = {r[0]: {"foreign_net": r[1], "trust_net": r[2], "dealer_net": r[3]} for r in chip_rows}
 
     result = []
-    for sym in symbols:
+    for w in items:
+        sym = w.symbol
         p = price_map.get(sym, {})
         c = chip_map.get(sym, {})
         close = p.get("close")
@@ -64,10 +75,11 @@ def get_watchlist(db: Session = Depends(get_db)):
         vol = p.get("volume")
         result.append({
             "symbol": sym,
+            "owner": w.owner,
             "name": p.get("name", sym),
             "industry": p.get("industry"),
-            "note": note_map.get(sym),
-            "added_at": added_map.get(sym),
+            "note": w.note,
+            "added_at": w.added_at,
             "price": close,
             "change_pct": change_pct,
             "volume": round(vol / 1000) if vol else None,
@@ -79,35 +91,34 @@ def get_watchlist(db: Session = Depends(get_db)):
 
 @router.post("/")
 def add_to_watchlist(body: WatchlistAdd, db: Session = Depends(get_db)):
-    existing = db.query(Watchlist).filter_by(symbol=body.symbol).first()
+    existing = db.query(Watchlist).filter_by(symbol=body.symbol, owner=body.owner).first()
     if existing:
         raise HTTPException(status_code=409, detail="Symbol already in watchlist")
-    w = Watchlist(symbol=body.symbol, note=body.note)
+    w = Watchlist(symbol=body.symbol, owner=body.owner, note=body.note)
     db.add(w)
     db.commit()
-    return {"symbol": w.symbol, "added_at": w.added_at}
+    return {"symbol": w.symbol, "owner": w.owner, "added_at": w.added_at}
 
 @router.delete("/{symbol}")
-def remove_from_watchlist(symbol: str, db: Session = Depends(get_db)):
-    w = db.query(Watchlist).filter_by(symbol=symbol).first()
+def remove_from_watchlist(symbol: str, owner: str = Query("預設"), db: Session = Depends(get_db)):
+    w = db.query(Watchlist).filter_by(symbol=symbol, owner=owner).first()
     if not w:
         raise HTTPException(status_code=404, detail="Symbol not found in watchlist")
     db.delete(w)
     db.commit()
     return {"deleted": symbol}
 
-
-class BatchDeleteBody(BaseModel):
-    symbols: List[str]
-
 @router.post("/batch-delete")
 def batch_delete(body: BatchDeleteBody, db: Session = Depends(get_db)):
-    count = db.query(Watchlist).filter(Watchlist.symbol.in_(body.symbols)).delete(synchronize_session=False)
+    count = db.query(Watchlist).filter(
+        Watchlist.symbol.in_(body.symbols),
+        Watchlist.owner == body.owner
+    ).delete(synchronize_session=False)
     db.commit()
     return {"deleted": count}
 
 @router.delete("/")
-def clear_all_watchlist(db: Session = Depends(get_db)):
-    count = db.query(Watchlist).delete()
+def clear_all_watchlist(owner: str = Query("預設"), db: Session = Depends(get_db)):
+    count = db.query(Watchlist).filter_by(owner=owner).delete()
     db.commit()
     return {"deleted": count}

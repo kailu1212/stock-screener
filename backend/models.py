@@ -67,8 +67,10 @@ class Chip(Base):
 
 class Watchlist(Base):
     __tablename__ = "watchlist"
+    __table_args__ = (UniqueConstraint("symbol", "owner"),)
     id: Mapped[int] = mapped_column(primary_key=True)
-    symbol: Mapped[str] = mapped_column(String(10), unique=True, nullable=False)
+    symbol: Mapped[str] = mapped_column(String(10), nullable=False)
+    owner: Mapped[str] = mapped_column(String(50), nullable=False, default="預設")
     note: Mapped[Optional[str]] = mapped_column(Text)
     added_at: Mapped[datetime] = mapped_column(DateTime, default=lambda: datetime.now(timezone.utc))
 

@@ -22,9 +22,34 @@ app.include_router(watchlist.router)
 app.include_router(sync_router.router)
 app.include_router(chips_router.router)
 
+def _migrate_watchlist_owner():
+    from backend.database import engine
+    from sqlalchemy import text
+    with engine.connect() as conn:
+        cols = [r[1] for r in conn.execute(text("PRAGMA table_info(watchlist)")).fetchall()]
+        if 'owner' not in cols:
+            conn.execute(text("""
+                CREATE TABLE watchlist_new (
+                    id INTEGER PRIMARY KEY,
+                    symbol VARCHAR(10) NOT NULL,
+                    owner TEXT NOT NULL DEFAULT '預設',
+                    note TEXT,
+                    added_at DATETIME NOT NULL,
+                    UNIQUE(symbol, owner)
+                )
+            """))
+            conn.execute(text("""
+                INSERT INTO watchlist_new (id, symbol, owner, note, added_at)
+                SELECT id, symbol, '預設', note, added_at FROM watchlist
+            """))
+            conn.execute(text("DROP TABLE watchlist"))
+            conn.execute(text("ALTER TABLE watchlist_new RENAME TO watchlist"))
+            conn.commit()
+
 @app.on_event("startup")
 def startup_event():
     init_db()
+    _migrate_watchlist_owner()
     if os.getenv("TESTING") != "1":
         start_scheduler()
         check_and_catchup()

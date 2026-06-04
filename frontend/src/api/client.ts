@@ -25,15 +25,17 @@ export const stocksApi = {
 };
 
 export const watchlistApi = {
-  get: () => api.get<WatchlistItem[]>('/watchlist/').then(r => r.data),
-  add: (symbol: string, note?: string) =>
-    api.post<WatchlistItem>('/watchlist/', { symbol, note }).then(r => r.data),
-  remove: (symbol: string) =>
-    api.delete(`/watchlist/${symbol}`).then(r => r.data),
-  batchDelete: (symbols: string[]) =>
-    api.post('/watchlist/batch-delete', { symbols }).then(r => r.data),
-  clearAll: () =>
-    api.delete('/watchlist/').then(r => r.data),
+  getOwners: () => api.get<string[]>('/watchlist/owners').then(r => r.data),
+  get: (owner?: string) =>
+    api.get<WatchlistItem[]>('/watchlist/', { params: owner ? { owner } : {} }).then(r => r.data),
+  add: (symbol: string, owner: string, note?: string) =>
+    api.post<WatchlistItem>('/watchlist/', { symbol, owner, note }).then(r => r.data),
+  remove: (symbol: string, owner: string) =>
+    api.delete(`/watchlist/${symbol}`, { params: { owner } }).then(r => r.data),
+  batchDelete: (symbols: string[], owner: string) =>
+    api.post('/watchlist/batch-delete', { symbols, owner }).then(r => r.data),
+  clearAll: (owner: string) =>
+    api.delete('/watchlist/', { params: { owner } }).then(r => r.data),
 };
 
 export const syncApi = {
