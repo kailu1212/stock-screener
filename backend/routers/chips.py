@@ -108,7 +108,7 @@ def sector_strength(db: Session = Depends(get_db)):
                SUM(c.foreign_net + c.trust_net) AS net
         FROM chips c
         JOIN stocks s ON c.symbol = s.symbol
-        WHERE c.date IN (SELECT DISTINCT date FROM chips ORDER BY date DESC LIMIT 20)
+        WHERE c.date IN (SELECT DISTINCT date FROM chips WHERE foreign_net IS NOT NULL ORDER BY date DESC LIMIT 20)
           AND s.industry IS NOT NULL
         GROUP BY s.industry, c.date
         ORDER BY s.industry, c.date DESC
@@ -134,7 +134,7 @@ def sector_strength(db: Session = Depends(get_db)):
                COALESCE(SUM(c.trust_net),   0) AS trust_net
         FROM chips c
         JOIN stocks s ON c.symbol = s.symbol
-        WHERE c.date IN (SELECT DISTINCT date FROM chips ORDER BY date DESC LIMIT 5)
+        WHERE c.date IN (SELECT DISTINCT date FROM chips WHERE foreign_net IS NOT NULL ORDER BY date DESC LIMIT 5)
           AND s.industry IS NOT NULL
         GROUP BY s.industry
     """)).fetchall()

@@ -204,9 +204,10 @@ export function SectorStrength() {
 
   return (
     <div className="flex-1 p-3 md:p-6 overflow-auto">
-      <div className="flex items-baseline gap-3 mb-1">
+      <div className="flex items-baseline gap-3 mb-1 flex-wrap">
         <h1 className="text-lg font-bold text-white">🔥 強勢族群</h1>
         <span className="text-xs text-gray-500">綜合 RS × 同步比例 × 法人連買天數 × 共識</span>
+        <span className="text-xs text-gray-600">每日 16:00 更新（16:00 前顯示昨日資料）</span>
       </div>
 
       <button
