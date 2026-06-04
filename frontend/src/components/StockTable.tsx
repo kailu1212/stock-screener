@@ -1,4 +1,4 @@
-import React, { useState, useRef } from 'react';
+import React, { useState } from 'react';
 import {
   useReactTable,
   getCoreRowModel,
@@ -10,24 +10,32 @@ import {
 import { useNavigate } from 'react-router-dom';
 import type { StockResult } from '../types/stock';
 
-function InfoTooltip({ content }: { content: React.ReactNode }) {
+const TOOLTIP_W = 176;
+
+function InfoTooltip({ lines }: { lines: string[] }) {
   const [pos, setPos] = useState<{ x: number; y: number } | null>(null);
-  const ref = useRef<HTMLSpanElement>(null);
   return (
     <span
-      ref={ref}
-      className="cursor-help inline-flex items-center gap-1"
+      className="cursor-help inline-flex items-center"
       onMouseEnter={e => setPos({ x: e.clientX, y: e.clientY })}
       onMouseMove={e => setPos({ x: e.clientX, y: e.clientY })}
       onMouseLeave={() => setPos(null)}
     >
-      <span className="text-gray-600 text-[10px]">ⓘ</span>
+      <span className="ml-0.5 text-[10px] text-gray-600 leading-none">ⓘ</span>
       {pos && (
         <span
-          style={{ position: 'fixed', left: pos.x + 12, top: pos.y + 12, zIndex: 9999 }}
-          className="w-44 bg-[#1a1a2e] border border-[#3a3a5a] rounded-lg p-2.5 text-xs text-gray-300 shadow-xl pointer-events-none"
+          style={{
+            position: 'fixed',
+            left: pos.x + TOOLTIP_W + 14 > window.innerWidth ? pos.x - TOOLTIP_W - 4 : pos.x + 14,
+            top: pos.y + 10,
+            zIndex: 9999,
+            width: TOOLTIP_W,
+          }}
+          className="bg-[#0f0f1e] border border-[#2a2a4a] rounded-md px-3 py-2 shadow-2xl pointer-events-none"
         >
-          {content}
+          {lines.map((line, i) => (
+            <span key={i} className="block text-[11px] text-gray-400 leading-5">{line}</span>
+          ))}
         </span>
       )}
     </span>
@@ -108,7 +116,20 @@ export function StockTable({ data, onAddWatchlist }: Props) {
       },
     }),
     col.accessor('eps_forecast', { header: 'EPS(預)', cell: info => fmt(info.getValue()) }),
-    col.accessor('pe', { header: 'PE', cell: info => fmt(info.getValue()) }),
+    col.accessor('pe', {
+      header: () => (
+        <span className="inline-flex items-center">
+          PE
+          <InfoTooltip lines={[
+            '本益比 = 股價 ÷ EPS',
+            '越低代表越便宜',
+            '< 15 低估  15~25 合理',
+            '> 30 偏貴  虧損時無意義',
+          ]} />
+        </span>
+      ),
+      cell: info => fmt(info.getValue()),
+    }),
     col.accessor('gross_margin', {
       header: '毛利率%',
       cell: info => <span className="text-green-400">{fmt(info.getValue())}%</span>,
@@ -132,29 +153,35 @@ export function StockTable({ data, onAddWatchlist }: Props) {
       },
     }),
     col.accessor('pb_ratio', {
-      header: 'PB',
+      header: () => (
+        <span className="inline-flex items-center">
+          PB
+          <InfoTooltip lines={[
+            '股價淨值比 = 股價 ÷ 每股淨值',
+            '越低代表越接近資產價值',
+            '< 1 低於淨值（便宜）',
+            '1~3 合理  > 5 偏高',
+          ]} />
+        </span>
+      ),
       cell: info => fmt(info.getValue()),
     }),
     col.accessor('margin_change_pct', {
       header: () => (
-        <span className="inline-flex items-center gap-1">
+        <span className="inline-flex items-center">
           融資增減
-          <InfoTooltip content={
-            <>
-              <span className="block text-white font-semibold mb-1">計算方式</span>
-              <span className="block text-gray-400">(今日餘額 − 昨日餘額)</span>
-              <span className="block text-gray-400">÷ 昨日餘額 × 100%</span>
-              <span className="block mt-1.5 text-green-400">負值 = 融資遞減（健康）</span>
-              <span className="block text-red-400">正值 = 融資遞增（風險）</span>
-            </>
-          } />
+          <InfoTooltip lines={[
+            '(今日 − 昨日) ÷ 昨日 × 100%',
+            '負值 = 融資遞減（籌碼健康）',
+            '正值 = 融資遞增（需注意）',
+          ]} />
         </span>
       ),
       cell: info => {
         const pct = info.getValue() as number | null;
         const lots = info.row.original.margin_change_lots;
         if (pct == null) return <span className="text-gray-600">-</span>;
-        const color = pct <= -5 ? 'text-green-400' : pct >= 5 ? 'text-red-400' : 'text-gray-300';
+        const color = pct < 0 ? 'text-green-400' : pct > 0 ? 'text-red-400' : 'text-gray-400';
         return (
           <span className={`font-mono ${color}`}>
             {pct > 0 ? '+' : ''}{pct}%
