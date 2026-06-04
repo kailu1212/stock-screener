@@ -1,3 +1,4 @@
+import React, { useState, useRef } from 'react';
 import {
   useReactTable,
   getCoreRowModel,
@@ -6,9 +7,32 @@ import {
   createColumnHelper,
   type SortingState,
 } from '@tanstack/react-table';
-import { useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import type { StockResult } from '../types/stock';
+
+function InfoTooltip({ content }: { content: React.ReactNode }) {
+  const [pos, setPos] = useState<{ x: number; y: number } | null>(null);
+  const ref = useRef<HTMLSpanElement>(null);
+  return (
+    <span
+      ref={ref}
+      className="cursor-help inline-flex items-center gap-1"
+      onMouseEnter={e => setPos({ x: e.clientX, y: e.clientY })}
+      onMouseMove={e => setPos({ x: e.clientX, y: e.clientY })}
+      onMouseLeave={() => setPos(null)}
+    >
+      <span className="text-gray-600 text-[10px]">ⓘ</span>
+      {pos && (
+        <span
+          style={{ position: 'fixed', left: pos.x + 12, top: pos.y + 12, zIndex: 9999 }}
+          className="w-44 bg-[#1a1a2e] border border-[#3a3a5a] rounded-lg p-2.5 text-xs text-gray-300 shadow-xl pointer-events-none"
+        >
+          {content}
+        </span>
+      )}
+    </span>
+  );
+}
 
 const col = createColumnHelper<StockResult>();
 
@@ -112,12 +136,35 @@ export function StockTable({ data, onAddWatchlist }: Props) {
       cell: info => fmt(info.getValue()),
     }),
     col.accessor('margin_change_pct', {
-      header: '融資增減%',
+      header: () => (
+        <span className="inline-flex items-center gap-1">
+          融資增減
+          <InfoTooltip content={
+            <>
+              <span className="block text-white font-semibold mb-1">計算方式</span>
+              <span className="block text-gray-400">(今日餘額 − 昨日餘額)</span>
+              <span className="block text-gray-400">÷ 昨日餘額 × 100%</span>
+              <span className="block mt-1.5 text-green-400">負值 = 融資遞減（健康）</span>
+              <span className="block text-red-400">正值 = 融資遞增（風險）</span>
+            </>
+          } />
+        </span>
+      ),
       cell: info => {
-        const v = info.getValue() as number | null;
-        if (v == null) return <span className="text-gray-600">-</span>;
-        const color = v <= -5 ? 'text-green-400' : v >= 5 ? 'text-red-400' : 'text-gray-300';
-        return <span className={color}>{v > 0 ? '+' : ''}{v}%</span>;
+        const pct = info.getValue() as number | null;
+        const lots = info.row.original.margin_change_lots;
+        if (pct == null) return <span className="text-gray-600">-</span>;
+        const color = pct <= -5 ? 'text-green-400' : pct >= 5 ? 'text-red-400' : 'text-gray-300';
+        return (
+          <span className={`font-mono ${color}`}>
+            {pct > 0 ? '+' : ''}{pct}%
+            {lots != null && (
+              <span className="block text-[10px] opacity-60">
+                {lots > 0 ? '+' : ''}{lots.toLocaleString()}張
+              </span>
+            )}
+          </span>
+        );
       },
     }),
     col.display({
@@ -146,9 +193,9 @@ export function StockTable({ data, onAddWatchlist }: Props) {
   return (
     <div className="overflow-x-auto">
       <table className="w-full text-xs md:text-sm">
-        <thead>
+        <thead className="overflow-visible">
           {table.getHeaderGroups().map(hg => (
-            <tr key={hg.id} className="bg-[#2a2a4a] text-gray-400 text-xs">
+            <tr key={hg.id} className="bg-[#2a2a4a] text-gray-400 text-xs overflow-visible">
               {hg.headers.map(h => (
                 <th
                   key={h.id}

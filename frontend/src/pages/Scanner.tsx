@@ -86,11 +86,12 @@ export function Scanner() {
 
   return (
     <div className="flex-1 p-3 md:p-6 overflow-auto">
-      <div className="flex items-baseline gap-3 mb-4">
+      <div className="flex items-baseline gap-3 mb-4 flex-wrap">
         <h1 className="text-lg font-bold text-white">🔍 全市場掃描</h1>
         {lastUpdated && (
-          <span className="text-xs text-gray-500">資料更新：{lastUpdated}</span>
+          <span className="text-xs text-gray-500">股價更新：{lastUpdated}</span>
         )}
+        <span className="text-xs text-gray-600">每日自動更新：股價 13:35・法人籌碼 16:00</span>
       </div>
 
       <FilterPanel key={filterKey} onSubmit={handleSubmit} loading={loading} initialParams={initParams} />

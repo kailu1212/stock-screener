@@ -43,15 +43,17 @@ def run_screener(params: ScreenerParams, db: Session = Depends(get_db)):
         ORDER BY symbol, period DESC
     """)).fetchall()
 
-    # chips：每支股票最近 5 筆
+    # chips：每支股票最近 5 筆，ORDER BY date ASC 讓 records[0]=最舊、records[-1]=最新
     chip_rows = db.execute(text("""
         SELECT symbol, foreign_net, trust_net, dealer_net, margin_ratio, margin_balance
         FROM (
             SELECT symbol, foreign_net, trust_net, dealer_net, margin_ratio, margin_balance,
                    ROW_NUMBER() OVER (PARTITION BY symbol ORDER BY date DESC) AS rn
             FROM chips
+            WHERE margin_balance IS NOT NULL
         ) t
         WHERE rn <= 5
+        ORDER BY symbol, rn DESC
     """)).fetchall()
 
     # --- 2. Python 裡分組 ---

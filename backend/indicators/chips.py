@@ -9,23 +9,27 @@ def calc_chips_summary(records: list[dict], days: int = 5) -> dict:
             "margin_ratio": None,
             "margin_change_pct": None,  # 融資近期增減%（負=遞減）
         }
+    # records 預期為 ASC 排序（舊→新），records[-1] 為最新
     recent = records[-days:]
     latest = records[-1]
 
-    # 融資增減幅度：(末值 - 首值) / 首值 * 100
-    mb_latest = latest.get("margin_balance")
-    mb_oldest = records[0].get("margin_balance")
-    if mb_latest is not None and mb_oldest is not None and mb_oldest > 0:
-        margin_change_pct = round((mb_latest - mb_oldest) / mb_oldest * 100, 1)
+    # 融資增減：標準算法 = (今日 - 昨日) / 昨日 × 100%（單日變化）
+    mb_today = latest.get("margin_balance")
+    mb_yesterday = records[-2].get("margin_balance") if len(records) >= 2 else None
+    if mb_today is not None and mb_yesterday and mb_yesterday > 0:
+        margin_change_pct = round((mb_today - mb_yesterday) / mb_yesterday * 100, 1)
+        margin_change_lots = mb_today - mb_yesterday  # 單位：張（已是張，margin_balance 存的是張）
     else:
-        margin_change_pct = None  # 資料不足，放行
+        margin_change_pct = None
+        margin_change_lots = None
 
     return {
         "foreign_net_5d": sum(r.get("foreign_net") or 0 for r in recent),
         "trust_net_5d": sum(r.get("trust_net") or 0 for r in recent),
         "dealer_net_5d": sum(r.get("dealer_net") or 0 for r in recent),
-        "margin_balance": mb_latest,
+        "margin_balance": mb_today,
         "short_balance": latest.get("short_balance"),
         "margin_ratio": latest.get("margin_ratio"),
         "margin_change_pct": margin_change_pct,
+        "margin_change_lots": margin_change_lots,
     }

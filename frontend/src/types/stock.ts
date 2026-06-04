@@ -18,6 +18,7 @@ export interface StockResult {
   dealer_net_5d: number;
   margin_ratio: number | null;
   margin_change_pct: number | null;
+  margin_change_lots: number | null;
   above_ma20: boolean;
   above_ma60: boolean;
   kd_k: number | null;

@@ -101,8 +101,9 @@ export function MoneyFlow() {
         <h1 className="text-lg font-bold text-white">💰 資金流向</h1>
         {lastUpdated
           ? <span className="text-xs text-gray-500">籌碼更新：{lastUpdated}</span>
-          : <span className="text-xs text-gray-600">每日 16:00 自動更新（TWSE 三大法人）</span>
+          : null
         }
+        <span className="text-xs text-gray-600">每日 16:00 更新（16:00 前顯示昨日資料）</span>
       </div>
 
       {/* 控制列 */}

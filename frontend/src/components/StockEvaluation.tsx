@@ -1,6 +1,7 @@
+import React from 'react';
 import type { StockDetail } from '../types/stock';
 
-interface Props { stock: StockDetail }
+interface Props { stock: StockDetail; mobileOnly?: 'company' }
 
 interface ScoreItem {
   label: string;
@@ -240,13 +241,20 @@ const SECTION_LABELS: Record<string, string> = {
   '量比': '',
 };
 
-export function StockEvaluation({ stock }: Props) {
+export function StockEvaluation({ stock, mobileOnly }: Props) {
   const { qualityItems, qualityPct, activityItems, activityPct } = calcScores(stock);
 
   // Format listing date
   const listingDisplay = stock.listing_date
     ? new Date(stock.listing_date).toLocaleDateString('zh-TW', { year: 'numeric', month: '2-digit', day: '2-digit' })
     : null;
+
+  if (mobileOnly === 'company') {
+    const listingDisplay = stock.listing_date
+      ? new Date(stock.listing_date).toLocaleDateString('zh-TW', { year: 'numeric', month: '2-digit', day: '2-digit' })
+      : null;
+    return <CompanySection stock={stock} listingDisplay={listingDisplay} />;
+  }
 
   return (
     <div className="flex flex-col gap-3">
@@ -401,6 +409,49 @@ function ScoreCard({ title, score, items, barColor, scoreColor, hint }: {
           );
         })}
       </div>
+    </div>
+  );
+}
+
+function CompanySection({ stock, listingDisplay }: { stock: StockDetail; listingDisplay: string | null }) {
+  const Row = ({ label, value }: { label: string; value: React.ReactNode }) => (
+    <div className="flex justify-between items-start gap-2 py-2 border-b border-[#1a1a2e]">
+      <span className="text-gray-400 text-sm shrink-0">{label}</span>
+      <span className="text-gray-200 text-sm text-right">{value}</span>
+    </div>
+  );
+  return (
+    <div className="flex flex-col">
+      <div className="flex items-center justify-between mb-2">
+        <span className="text-xs text-gray-500 font-semibold uppercase tracking-wide">公司資訊</span>
+        <a
+          href={`https://mops.twse.com.tw/mops/web/t05st03?TYPEK=${stock.market === 'OTC' ? 'otc' : 'sii'}&co_id=${stock.symbol}`}
+          target="_blank" rel="noreferrer"
+          className="text-xs text-gray-500 hover:text-[#7c83fd] border border-[#2a2a4a] px-2 py-0.5 rounded"
+        >
+          MOPS ↗
+        </a>
+      </div>
+      {stock.industry && <Row label="產業" value={stock.industry} />}
+      {stock.market && <Row label="市場" value={stock.market === 'TWSE' ? '上市（TWSE）' : '上櫃（OTC）'} />}
+      {stock.paid_capital != null && <Row label="實收資本額" value={`${stock.paid_capital.toFixed(1)} 億`} />}
+      {listingDisplay && <Row label="上市日期" value={listingDisplay} />}
+      {stock.founding_date && <Row label="成立日期" value={stock.founding_date} />}
+      {stock.chairman && <Row label="董事長" value={stock.chairman} />}
+      {stock.ceo && stock.ceo !== stock.chairman && <Row label="總經理" value={stock.ceo} />}
+      {stock.spokesperson && <Row label="發言人" value={stock.spokesperson} />}
+      {stock.phone && <Row label="電話" value={<span className="font-mono text-xs">{stock.phone}</span>} />}
+      {stock.address && <Row label="地址" value={<span className="text-xs text-gray-400">{stock.address}</span>} />}
+      {stock.website && (
+        <Row label="官網" value={
+          <a href={stock.website} target="_blank" rel="noreferrer" className="text-[#7c83fd] hover:underline text-xs">
+            {stock.website.replace(/^https?:\/\//, '')}
+          </a>
+        } />
+      )}
+      {!stock.industry && !stock.listing_date && !stock.chairman && (
+        <div className="text-gray-600 text-sm py-4 text-center">公司資訊尚未同步</div>
+      )}
     </div>
   );
 }
