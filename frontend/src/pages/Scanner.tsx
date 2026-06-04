@@ -49,7 +49,6 @@ export function Scanner() {
   const lastUpdated = useLastUpdated();
 
   const [watchLists, setWatchLists] = useState<string[]>([]);
-  const [targetList, setTargetList] = useState<string>(() => localStorage.getItem('active_watchlist') || '預設');
   const [toast, setToast] = useState<string | null>(null);
 
   useEffect(() => {
@@ -94,13 +93,13 @@ export function Scanner() {
     }
   };
 
-  const handleAddWatchlist = async (symbol: string) => {
+  const handleAddWatchlist = async (symbol: string, listName: string) => {
     try {
-      await watchlistApi.add(symbol, targetList);
-      showToast(`${symbol} 已加入「${targetList}」`);
+      await watchlistApi.add(symbol, listName);
+      showToast(`${symbol} 已加入「${listName}」`);
     } catch (e: any) {
       const is409 = e?.response?.status === 409;
-      showToast(is409 ? `${symbol} 已在「${targetList}」清單中` : '加入失敗，請稍後再試');
+      showToast(is409 ? `${symbol} 已在「${listName}」清單中` : '加入失敗，請稍後再試');
     }
   };
 
@@ -142,19 +141,7 @@ export function Scanner() {
             </div>
           ) : (
             <div className="bg-[#1a1a2e] border border-[#2a2a4a] rounded-lg overflow-hidden">
-              <div className="flex items-center gap-2 px-3 py-2 border-b border-[#2a2a4a]">
-                <span className="text-xs text-gray-500">⭐ 加入到：</span>
-                <select
-                  value={targetList}
-                  onChange={e => { setTargetList(e.target.value); localStorage.setItem('active_watchlist', e.target.value); }}
-                  className="bg-[#0f0f1e] border border-[#2a2a4a] text-white text-xs rounded px-2 py-1 focus:outline-none focus:border-[#7c83fd]"
-                >
-                  {watchLists.map(l => (
-                    <option key={l} value={l}>{l}</option>
-                  ))}
-                </select>
-              </div>
-              <StockTable data={result.results} onAddWatchlist={handleAddWatchlist} />
+              <StockTable data={result.results} watchLists={watchLists} onAddWatchlist={handleAddWatchlist} />
             </div>
           )}
         </div>

@@ -46,7 +46,8 @@ const col = createColumnHelper<StockResult>();
 
 interface Props {
   data: StockResult[];
-  onAddWatchlist?: (symbol: string) => void;
+  watchLists?: string[];
+  onAddWatchlist?: (symbol: string, listName: string) => void;
 }
 
 const fmt = (v: number | null, digits = 1) =>
@@ -55,8 +56,9 @@ const fmt = (v: number | null, digits = 1) =>
 const pctColor = (v: number | null) =>
   v == null ? '' : v >= 0 ? 'text-green-400' : 'text-red-400';
 
-export function StockTable({ data, onAddWatchlist }: Props) {
+export function StockTable({ data, watchLists, onAddWatchlist }: Props) {
   const [sorting, setSorting] = useState<SortingState>([]);
+  const [pickerSymbol, setPickerSymbol] = useState<string | null>(null);
   const navigate = useNavigate();
 
   const columns = [
@@ -197,14 +199,50 @@ export function StockTable({ data, onAddWatchlist }: Props) {
     col.display({
       id: 'actions',
       header: '操作',
-      cell: info => onAddWatchlist ? (
-        <button
-          className="text-xs bg-[#7c83fd] text-white px-2 py-0.5 rounded hover:opacity-80"
-          onClick={() => onAddWatchlist(info.row.original.symbol)}
-        >
-          ⭐加入
-        </button>
-      ) : null,
+      cell: info => {
+        if (!onAddWatchlist) return null;
+        const sym = info.row.original.symbol;
+        const lists = watchLists ?? [];
+        const isOpen = pickerSymbol === sym;
+
+        const handleAdd = (listName: string) => {
+          onAddWatchlist(sym, listName);
+          setPickerSymbol(null);
+        };
+
+        return (
+          <div className="relative">
+            <button
+              className="text-xs bg-[#7c83fd] text-white px-2 py-0.5 rounded hover:opacity-80"
+              onClick={() => {
+                if (lists.length <= 1) {
+                  handleAdd(lists[0] ?? '預設');
+                } else {
+                  setPickerSymbol(isOpen ? null : sym);
+                }
+              }}
+            >
+              ⭐加入
+            </button>
+            {isOpen && (
+              <div
+                className="absolute right-0 top-6 z-50 bg-[#1a1a2e] border border-[#2a2a4a] rounded-lg shadow-xl py-1 min-w-[100px]"
+                onMouseLeave={() => setPickerSymbol(null)}
+              >
+                {lists.map(l => (
+                  <button
+                    key={l}
+                    onClick={() => handleAdd(l)}
+                    className="block w-full text-left text-xs px-3 py-1.5 text-gray-300 hover:bg-[#2a2a4a] hover:text-white whitespace-nowrap"
+                  >
+                    {l}
+                  </button>
+                ))}
+              </div>
+            )}
+          </div>
+        );
+      },
     }),
   ];
 
