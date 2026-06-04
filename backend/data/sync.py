@@ -448,9 +448,10 @@ def sync_fundamentals_all(db: Session) -> int:
         WHERE NOT EXISTS (
             SELECT 1 FROM fundamentals f
             WHERE f.symbol = sp.symbol AND f.gross_margin IS NOT NULL
+              AND f.period >= :cutoff
         )
         LIMIT :limit
-    """), {"limit": batch_limit}).fetchall()
+    """), {"limit": batch_limit, "cutoff": f"{date.today().year - 1}-01"}).fetchall()
 
     symbols = [r[0] for r in rows]
     if not symbols:
@@ -486,15 +487,17 @@ def sync_fundamentals_all(db: Session) -> int:
 
 
 def needs_gross_margin_backfill(db: Session) -> bool:
-    """檢查是否還有股票缺毛利率資料。"""
+    """檢查是否還有股票缺近一年毛利率資料（每季財報出爐後會重新觸發）。"""
     from sqlalchemy import text as sa_text
+    cutoff = f"{date.today().year - 1}-01"
     result = db.execute(sa_text("""
         SELECT COUNT(*) FROM stock_prices sp
         WHERE NOT EXISTS (
             SELECT 1 FROM fundamentals f
             WHERE f.symbol = sp.symbol AND f.gross_margin IS NOT NULL
+              AND f.period >= :cutoff
         )
-    """)).scalar()
+    """), {"cutoff": cutoff}).scalar()
     return (result or 0) > 0
 
 

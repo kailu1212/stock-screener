@@ -87,13 +87,34 @@ def _run_gross_margin_backfill():
     db = SessionLocal()
     try:
         if not needs_gross_margin_backfill(db):
-            # 全部補齊，移除這個排程任務
             try:
                 _scheduler.remove_job("gross_margin_backfill")
             except Exception:
                 pass
             return
         sync_fundamentals_all(db)
+    finally:
+        db.close()
+
+
+def _ensure_gross_margin_job():
+    """每季財報後確保補齊 job 存在（若已補完會被移除，這裡重新加回來）。"""
+    db = SessionLocal()
+    try:
+        if needs_gross_margin_backfill(db):
+            try:
+                _scheduler.get_job("gross_margin_backfill")
+            except Exception:
+                pass
+            else:
+                return  # 已存在
+            _scheduler.add_job(
+                _run_gross_margin_backfill,
+                CronTrigger(minute=0),
+                id="gross_margin_backfill",
+                max_instances=1,
+                misfire_grace_time=600,
+            )
     finally:
         db.close()
 
@@ -114,6 +135,13 @@ def start_scheduler():
         _run_fundamentals,
         CronTrigger(month="1,3,5,8", day=15, hour=8, minute=0),
         id="financials",
+    )
+    # 季報後重新觸發全市場毛利率補齊（1/3/5/8 月 16 日起每小時跑，補完自動停）
+    _scheduler.add_job(
+        _ensure_gross_margin_job,
+        CronTrigger(month="1,3,5,8", day=16, hour=8, minute=0),
+        id="gross_margin_quarterly_trigger",
+        misfire_grace_time=86400,
     )
     # 毛利率補齊：每小時執行一次，補完後自動移除
     db = SessionLocal()
