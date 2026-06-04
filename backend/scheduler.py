@@ -44,8 +44,8 @@ def _run_catchup():
         sync_sector(db)
         sync_prices_history(db)   # 3 個月歷史，自動覆蓋補齊缺失日期
         sync_prices(db)           # 今日全市場股價
-        sync_chips(db)            # 今日三大法人
         sync_pe(db)               # 今日 PE / 殖利率 / PB
+        # chips (T86) 只在 15:30 後才有資料，由 daily scheduler 負責
     finally:
         db.close()
 
