@@ -38,6 +38,8 @@ export function StockDetail() {
   const [loading, setLoading] = useState(true);
   const [watchlistStatus, setWatchlistStatus] = useState<'idle' | 'adding' | 'added' | 'error'>('idle');
   const [mobileTab, setMobileTab] = useState<MobileTab>('chart');
+  const [watchLists, setWatchLists] = useState<string[]>([]);
+  const [showListPicker, setShowListPicker] = useState(false);
 
   useEffect(() => {
     if (!symbol) return;
@@ -50,10 +52,18 @@ export function StockDetail() {
       .catch(() => setChart(null));
   }, [symbol]);
 
-  const handleAddWatchlist = async () => {
+  useEffect(() => {
+    watchlistApi.getOwners().then(lists => {
+      const stored = (() => { try { return JSON.parse(localStorage.getItem('watchlist_lists') || '[]'); } catch { return []; } })();
+      const merged = Array.from(new Set([...stored, ...lists]));
+      setWatchLists(merged.length > 0 ? merged : ['預設']);
+    }).catch(() => setWatchLists(['預設']));
+  }, []);
+
+  const handleAddWatchlist = async (listName: string) => {
     if (!symbol || watchlistStatus === 'adding') return;
-    const listName = localStorage.getItem('active_watchlist') || '預設';
     setWatchlistStatus('adding');
+    setShowListPicker(false);
     try {
       await watchlistApi.add(symbol, listName);
       setWatchlistStatus('added');
@@ -93,17 +103,42 @@ export function StockDetail() {
           <span className="text-[#7c83fd] font-mono font-bold text-base">{stock.symbol}</span>
           <span className="text-white font-semibold text-sm truncate">{stock.name}</span>
           <div className="ml-auto flex items-center gap-2 shrink-0">
-            <button
-              onClick={handleAddWatchlist}
-              disabled={watchlistStatus === 'adding' || watchlistStatus === 'added'}
-              className={`text-sm px-2.5 py-1 rounded border transition-colors ${
-                watchlistStatus === 'added' ? 'border-green-500 text-green-400'
-                : watchlistStatus === 'error' ? 'border-red-500 text-red-400'
-                : 'border-[#7c83fd] text-[#7c83fd] hover:bg-[#7c83fd] hover:text-white'
-              }`}
-            >
-              {watchlistLabel}
-            </button>
+            <div className="relative">
+              <button
+                onClick={() => {
+                  if (watchlistStatus === 'adding' || watchlistStatus === 'added') return;
+                  if (watchLists.length <= 1) {
+                    handleAddWatchlist(watchLists[0] ?? '預設');
+                  } else {
+                    setShowListPicker(p => !p);
+                  }
+                }}
+                disabled={watchlistStatus === 'adding' || watchlistStatus === 'added'}
+                className={`text-sm px-2.5 py-1 rounded border transition-colors ${
+                  watchlistStatus === 'added' ? 'border-green-500 text-green-400'
+                  : watchlistStatus === 'error' ? 'border-red-500 text-red-400'
+                  : 'border-[#7c83fd] text-[#7c83fd] hover:bg-[#7c83fd] hover:text-white'
+                }`}
+              >
+                {watchlistLabel}
+              </button>
+              {showListPicker && (
+                <div
+                  className="absolute right-0 top-9 z-50 bg-[#1a1a2e] border border-[#2a2a4a] rounded-lg shadow-xl py-1 min-w-[110px]"
+                  onMouseLeave={() => setShowListPicker(false)}
+                >
+                  {watchLists.map(l => (
+                    <button
+                      key={l}
+                      onClick={() => handleAddWatchlist(l)}
+                      className="block w-full text-left text-xs px-3 py-2 text-gray-300 hover:bg-[#2a2a4a] hover:text-white whitespace-nowrap"
+                    >
+                      {l}
+                    </button>
+                  ))}
+                </div>
+              )}
+            </div>
             <a
               href={`https://finance.yahoo.com/quote/${symbol}.TW`}
               target="_blank" rel="noreferrer"
