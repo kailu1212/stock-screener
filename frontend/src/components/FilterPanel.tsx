@@ -1,107 +1,423 @@
-import { useState } from 'react';
+import { useState, useEffect } from 'react';
 import type { ScreenerParams } from '../types/stock';
 
-const DEFAULT_PARAMS: ScreenerParams = {
+// 不設限制時用的放行值
+const NO_LIMIT_PE = 9999;
+const NO_LIMIT_RATIO = 9999;
+const NO_LIMIT_KD = 100;
+const NO_LIMIT_PB = 9999;
+const NO_LIMIT_MIN = -9999; // min 型欄位的「不限」哨兵值
+
+const SECTORS = [
+  "半導體", "電子零組件", "電腦週邊", "光電業", "通信網路", "其他電子",
+  "數位雲端", "資訊服務", "電子商務",
+  "金融保險", "生技醫療", "航運業", "電機機械", "鋼鐵工業",
+  "建材營造", "食品工業", "觀光餐旅", "化學工業", "塑膠工業",
+];
+
+const MARKETS = [
+  { value: 'TWSE', label: '上市（TWSE）' },
+  { value: 'OTC', label: '上櫃（OTC）' },
+];
+
+const EMPTY_PARAMS: ScreenerParams = {
+  markets: ['TWSE'],
+  sectors: [],
   min_eps_forecast: 0,
-  min_gross_margin: 15,
+  min_gross_margin: 0,
   min_revenue_yoy: 0,
-  max_pe: 40,
-  foreign_days: 5,
-  trust_days: 3,
-  max_margin_ratio: 30,
-  above_ma20: true,
-  max_kd_k: 80,
+  max_pe: NO_LIMIT_PE,
+  min_dividend_yield: 0,
+  max_pb: NO_LIMIT_PB,
+  foreign_net_positive: false,
+  trust_net_positive: false,
+  max_margin_ratio: NO_LIMIT_RATIO,
+  max_margin_change_pct: NO_LIMIT_PE,
+  above_ma20: false,
+  above_ma60: false,
+  max_kd_k: NO_LIMIT_KD,
+  min_rsi: 0,
+  max_rsi: 100,
+  min_quality_score: 0,
+  min_activity_score: 0,
 };
+
+interface Preset {
+  label: string;
+  desc: string;
+  params: Partial<ScreenerParams>;
+  tags: string[];
+}
+
+const PRESETS: Preset[] = [
+  {
+    label: '全部顯示',
+    desc: '不設任何條件，顯示全市場',
+    params: {
+      min_eps_forecast: NO_LIMIT_MIN,
+      min_gross_margin: NO_LIMIT_MIN,
+      min_revenue_yoy: NO_LIMIT_MIN,
+    },
+    tags: [],
+  },
+  {
+    label: '強勢股',
+    desc: '股價同時站上 MA20（月線）與 MA60（季線）＋外資近5日買超，兩線同時站上才算真正多頭排列。強勢趨勢中 KD 長期偏高屬正常，不做限制。',
+    params: { above_ma20: true, above_ma60: true, foreign_net_positive: true },
+    tags: ['站上月線 MA20', '站上季線 MA60', '外資近5日買超'],
+  },
+  {
+    label: '底部反彈',
+    desc: 'KD K 值 ≤ 30（低檔超賣區）＋外資近5日買超（法人開始進場），適合找跌深止跌、醞釀反彈的股票。KD 從低位上翻搭配法人買盤是常見底部訊號。',
+    params: { max_kd_k: 30, foreign_net_positive: true },
+    tags: ['KD K ≤ 30', '外資近5日買超'],
+  },
+  {
+    label: '低估值',
+    desc: '預估 EPS > 5 元（獲利穩定）且 PE ≤ 15（市場給予偏低評價），適合尋找被低估的績優股。',
+    params: { min_eps_forecast: 5, max_pe: 15 },
+    tags: ['預估EPS ≥ 5元', 'PE ≤ 15'],
+  },
+  {
+    label: '籌碼聚焦',
+    desc: '外資與投信同時買超，代表法人共識，籌碼集中度高，較有支撐。',
+    params: { foreign_net_positive: true, trust_net_positive: true },
+    tags: ['外資今日買超', '投信今日買超'],
+  },
+  {
+    label: 'RSI 超賣反彈',
+    desc: 'RSI 介於 30~50：低於 30 是超賣區（跌過頭），回升到 30~50 表示開始反彈但尚未超買，是常見的低接切入點。',
+    params: { min_rsi: 30, max_rsi: 50 },
+    tags: ['RSI 30 ~ 50'],
+  },
+  {
+    label: '艾蜜莉定存股',
+    desc: '艾蜜莉存股策略：殖利率 ≥ 5%（每年配息豐厚）、PE ≤ 20、PB ≤ 1.5（股價沒有高估）、EPS > 0（有實際獲利），適合長期存股。',
+    params: { min_dividend_yield: 5, max_pe: 20, max_pb: 1.5, min_eps_forecast: 0.01 },
+    tags: ['殖利率 ≥ 5%', 'PE ≤ 20', 'PB ≤ 1.5', 'EPS > 0'],
+  },
+  {
+    label: '主力建倉',
+    desc: '外資 + 投信同步買超、融資近5日降幅≥5%（散戶撤退、法人接手），站上月線確認趨勢啟動。籌碼乾淨，主力悄悄進場的訊號。',
+    params: { foreign_net_positive: true, trust_net_positive: true, max_margin_change_pct: -5, above_ma20: true },
+    tags: ['外資買超', '投信買超', '融資降幅≥5%', '站上月線'],
+  },
+  {
+    label: '成長飆股',
+    desc: 'YoY 月營收 ≥ 20%（高成長）+ EPS > 3 + 站上月線 + 外資買超，追蹤基本面加速、法人正在卡位的強勢成長股。',
+    params: { min_revenue_yoy: 20, min_eps_forecast: 3, above_ma20: true, foreign_net_positive: true },
+    tags: ['YoY ≥ 20%', 'EPS ≥ 3', '站上月線', '外資買超'],
+  },
+  {
+    label: '蓄勢待漲',
+    desc: '品質分 ≥ 60（基本面有料）+ 外資今日買超（法人剛開始進場）+ RSI 45~65（尚未超買）+ KD K ≤ 60（未在高檔），鎖定剛開始有動靜但價格尚未大漲、仍在起漲前蓄勢的股票。',
+    params: { min_quality_score: 60, foreign_net_positive: true, min_rsi: 45, max_rsi: 65, max_kd_k: 60 },
+    tags: ['品質分 ≥ 60', '外資今日買超', 'RSI 45~65', 'KD K ≤ 60'],
+  },
+];
 
 interface Props {
   onSubmit: (params: ScreenerParams) => void;
   loading?: boolean;
+  initialParams?: ScreenerParams;
 }
 
-function NumberInput({
-  label, value, onChange, min, max, step = 1,
-}: { label: string; value: number; onChange: (v: number) => void; min?: number; max?: number; step?: number }) {
+function NumInput({
+  label, hint, value, onChange, noLimitVal,
+}: { label: string; hint?: string; value: number; onChange: (v: number) => void; noLimitVal?: number }) {
+  const noLimit = noLimitVal ?? (label.includes('≤') ? NO_LIMIT_PE : NO_LIMIT_MIN);
+  const isNoLimit = value >= 9000 || value <= -9000;
+  const displayVal = isNoLimit ? '' : String(value);
+  const [text, setText] = useState(displayVal);
+
+  useEffect(() => {
+    const nl = value >= 9000 || value <= -9000;
+    setText(nl ? '' : String(value));
+  }, [value]);
+
+  const commit = (raw: string) => {
+    if (raw === '' || raw === '-') {
+      onChange(noLimit);
+      setText('');
+      return;
+    }
+    const n = parseFloat(raw);
+    if (!isNaN(n)) {
+      onChange(n);
+      setText(String(n));
+    } else {
+      setText(displayVal);
+    }
+  };
+
   return (
     <div className="flex flex-col gap-1">
       <label className="text-xs text-gray-400">{label}</label>
       <input
-        type="number"
-        value={value}
-        onChange={e => onChange(Number(e.target.value))}
-        min={min}
-        max={max}
-        step={step}
-        className="bg-[#0f0f1e] border border-[#2a2a4a] rounded px-2 py-1 text-sm text-white w-24 focus:border-[#7c83fd] outline-none"
+        type="text"
+        inputMode="decimal"
+        value={text}
+        placeholder="不限"
+        onChange={e => setText(e.target.value)}
+        onBlur={e => commit(e.target.value)}
+        onKeyDown={e => { if (e.key === 'Enter') commit((e.target as HTMLInputElement).value); }}
+        className="bg-[#0f0f1e] border border-[#2a2a4a] rounded px-3 py-1.5 text-sm text-white w-28 focus:border-[#7c83fd] outline-none placeholder-gray-600"
       />
+      {hint && <span className="text-xs text-gray-600">{hint}</span>}
     </div>
   );
 }
 
-export function FilterPanel({ onSubmit, loading }: Props) {
-  const [params, setParams] = useState<ScreenerParams>(DEFAULT_PARAMS);
-  const [openStep, setOpenStep] = useState<1 | 2 | 3 | null>(1);
+function Toggle({ label, checked, onChange }: { label: string; checked: boolean; onChange: (v: boolean) => void }) {
+  return (
+    <div className="flex flex-col gap-1">
+      <label className="text-xs text-gray-400">{label}</label>
+      <button
+        onClick={() => onChange(!checked)}
+        className={`w-28 py-1.5 rounded text-sm font-medium transition-colors ${
+          checked ? 'bg-[#7c83fd] text-white' : 'bg-[#0f0f1e] border border-[#2a2a4a] text-gray-400 hover:border-gray-500'
+        }`}
+      >
+        {checked ? '✓ 啟用' : '不限制'}
+      </button>
+    </div>
+  );
+}
 
-  const setNum = (key: keyof ScreenerParams) => (v: number) =>
-    setParams(prev => ({ ...prev, [key]: v }));
+export function FilterPanel({ onSubmit, loading, initialParams }: Props) {
+  const [params, setParams] = useState<ScreenerParams>(initialParams ?? EMPTY_PARAMS);
+  const [open, setOpen] = useState({ 1: true, 2: true, 3: true });
+  const [activePreset, setActivePreset] = useState<string>('全部顯示');
 
-  const setBool = (key: keyof ScreenerParams) => (v: boolean) =>
+  // 不需要同步 activePreset 到 initialParams — 只影響按鈕高亮，不影響篩選結果
+  const activePresetData = PRESETS.find(p => p.label === activePreset);
+
+  const toggle = (step: 1 | 2 | 3) =>
+    setOpen(prev => ({ ...prev, [step]: !prev[step] }));
+
+  const setNum = (key: keyof ScreenerParams) => (v: number) => {
+    setActivePreset('');
     setParams(prev => ({ ...prev, [key]: v }));
+  };
+  const setBool = (key: keyof ScreenerParams) => (v: boolean) => {
+    setActivePreset('');
+    setParams(prev => ({ ...prev, [key]: v }));
+  };
+
+  const applyPreset = (preset: Preset) => {
+    setActivePreset(preset.label);
+    setParams(prev => ({ ...EMPTY_PARAMS, markets: prev.markets, ...preset.params }));
+  };
+
+  const toggleMarket = (m: string) => {
+    setParams(prev => ({
+      ...prev,
+      markets: prev.markets.includes(m)
+        ? prev.markets.filter(x => x !== m)
+        : [...prev.markets, m],
+    }));
+  };
+
+  const toggleSector = (s: string) => {
+    setParams(prev => ({
+      ...prev,
+      sectors: prev.sectors.includes(s)
+        ? prev.sectors.filter(x => x !== s)
+        : [...prev.sectors, s],
+    }));
+  };
 
   const StepHeader = ({ step, label }: { step: 1 | 2 | 3; label: string }) => (
     <button
       className="w-full flex items-center justify-between py-2 text-sm font-medium text-left text-gray-300 hover:text-white transition-colors"
-      onClick={() => setOpenStep(openStep === step ? null : step)}
+      onClick={() => toggle(step)}
     >
       <span>{label}</span>
-      <span className="text-gray-500">{openStep === step ? '▲' : '▼'}</span>
+      <span className="text-gray-500 text-xs">{open[step] ? '▲ 收起' : '▼ 展開'}</span>
     </button>
   );
 
   return (
-    <div className="bg-[#1a1a2e] border border-[#2a2a4a] rounded-lg p-4">
-      <StepHeader step={1} label="▸ Step 1：基本面條件" />
-      {openStep === 1 && (
-        <div className="flex gap-4 flex-wrap pb-3 border-b border-[#2a2a4a]">
-          <NumberInput label="預估EPS ≥" value={params.min_eps_forecast} onChange={setNum('min_eps_forecast')} min={0} step={0.5} />
-          <NumberInput label="毛利率 ≥ (%)" value={params.min_gross_margin} onChange={setNum('min_gross_margin')} min={0} max={100} />
-          <NumberInput label="YoY營收 ≥ (%)" value={params.min_revenue_yoy} onChange={setNum('min_revenue_yoy')} />
-          <NumberInput label="PE ≤" value={params.max_pe} onChange={setNum('max_pe')} min={1} max={200} />
-        </div>
-      )}
+    <div className="bg-[#1a1a2e] border border-[#2a2a4a] rounded-lg p-4 flex flex-col gap-3">
 
-      <StepHeader step={2} label="▸ Step 2：籌碼面條件" />
-      {openStep === 2 && (
-        <div className="flex gap-4 flex-wrap pb-3 border-b border-[#2a2a4a]">
-          <NumberInput label="外資連買(天)" value={params.foreign_days} onChange={setNum('foreign_days')} min={0} max={20} />
-          <NumberInput label="投信連買(天)" value={params.trust_days} onChange={setNum('trust_days')} min={0} max={20} />
-          <NumberInput label="券資比 ≤ (%)" value={params.max_margin_ratio} onChange={setNum('max_margin_ratio')} min={0} max={100} />
+      {/* 快速策略 */}
+      <div>
+        <p className="text-xs text-gray-500 mb-2">快速策略</p>
+        <div className="flex gap-2 flex-wrap">
+          {PRESETS.map(p => (
+            <button
+              key={p.label}
+              onClick={() => applyPreset(p)}
+              title={p.desc}
+              className={`px-3 py-1 text-xs rounded border transition-colors ${
+                activePreset === p.label
+                  ? 'bg-[#7c83fd] border-[#7c83fd] text-white font-medium'
+                  : 'border-[#3a3a5a] text-gray-300 hover:border-[#7c83fd] hover:text-white'
+              }`}
+            >
+              {activePreset === p.label ? `✓ ${p.label}` : p.label}
+            </button>
+          ))}
         </div>
-      )}
 
-      <StepHeader step={3} label="▸ Step 3：技術面條件" />
-      {openStep === 3 && (
-        <div className="flex gap-4 flex-wrap pb-3 border-b border-[#2a2a4a]">
-          <div className="flex flex-col gap-1">
-            <label className="text-xs text-gray-400">需站上月線(MA20)</label>
-            <label className="flex items-center gap-2 cursor-pointer">
-              <input
-                type="checkbox"
-                checked={params.above_ma20}
-                onChange={e => setBool('above_ma20')(e.target.checked)}
-                className="accent-[#7c83fd]"
-              />
-              <span className="text-sm text-white">{params.above_ma20 ? '是' : '否'}</span>
-            </label>
+        {/* 策略條件摘要 */}
+        {activePresetData && activePresetData.tags.length > 0 && (
+          <div className="mt-2 p-2 bg-[#7c83fd]/10 border border-[#7c83fd]/20 rounded text-xs">
+            <p className="text-gray-400 mb-1.5">{activePresetData.desc}</p>
+            <div className="flex gap-1.5 flex-wrap">
+              {activePresetData.tags.map(tag => (
+                <span key={tag} className="px-2 py-0.5 bg-[#7c83fd]/20 text-[#a5aaff] rounded-full">{tag}</span>
+              ))}
+            </div>
           </div>
-          <NumberInput label="KD K值 ≤" value={params.max_kd_k} onChange={setNum('max_kd_k')} min={0} max={100} />
-        </div>
-      )}
+        )}
+      </div>
 
-      <div className="mt-3">
+      <div className="border-t border-[#2a2a4a]" />
+
+      {/* 市場篩選 */}
+      <div>
+        <p className="text-xs text-gray-500 mb-2">
+          市場
+          {params.markets.length === 0 && (
+            <span className="ml-2 text-yellow-500">（未選 = 全市場，含上市＋上櫃）</span>
+          )}
+        </p>
+        <div className="flex gap-2">
+          {MARKETS.map(m => (
+            <button
+              key={m.value}
+              onClick={() => toggleMarket(m.value)}
+              className={`px-3 py-1 text-xs rounded border transition-colors ${
+                params.markets.includes(m.value)
+                  ? 'bg-[#7c83fd] border-[#7c83fd] text-white'
+                  : 'border-[#3a3a5a] text-gray-400 hover:border-[#7c83fd] hover:text-white'
+              }`}
+            >
+              {m.label}
+            </button>
+          ))}
+        </div>
+      </div>
+
+      <div className="border-t border-[#2a2a4a]" />
+
+      {/* 族群篩選 */}
+      <div>
+        <p className="text-xs text-gray-500 mb-2">
+          族群篩選
+          {params.sectors.length > 0 && (
+            <button onClick={() => setParams(p => ({ ...p, sectors: [] }))}
+              className="ml-2 text-[#7c83fd] hover:underline">清除</button>
+          )}
+        </p>
+        <div className="flex gap-1.5 flex-wrap">
+          {SECTORS.map(s => (
+            <button
+              key={s}
+              onClick={() => toggleSector(s)}
+              className={`px-2 py-0.5 text-xs rounded transition-colors ${
+                params.sectors.includes(s)
+                  ? 'bg-[#7c83fd] text-white'
+                  : 'border border-[#3a3a5a] text-gray-400 hover:border-[#7c83fd] hover:text-white'
+              }`}
+            >
+              {s}
+            </button>
+          ))}
+        </div>
+      </div>
+
+      <div className="border-t border-[#2a2a4a]" />
+
+      {/* Step 1：基本面 */}
+      <div>
+        <StepHeader step={1} label="▸ Step 1：基本面條件" />
+        {open[1] && (
+          <div className="flex gap-4 flex-wrap pt-1">
+            <NumInput label="預估EPS ≥" hint="元，空白=不限" value={params.min_eps_forecast} onChange={setNum('min_eps_forecast')} />
+            <NumInput label="毛利率 ≥ (%)" hint="空白=不限" value={params.min_gross_margin} onChange={setNum('min_gross_margin')} />
+            <NumInput label="YoY營收 ≥ (%)" hint="年增率，空白=不限" value={params.min_revenue_yoy} onChange={setNum('min_revenue_yoy')} />
+            <NumInput label="PE ≤" hint="本益比，空白=不限" value={params.max_pe} onChange={setNum('max_pe')} />
+            <NumInput label="殖利率 ≥ (%)" hint="空白=不限" value={params.min_dividend_yield} onChange={setNum('min_dividend_yield')} />
+            <NumInput label="PB ≤" hint="股價淨值比，空白=不限" value={params.max_pb} onChange={setNum('max_pb')} />
+          </div>
+        )}
+      </div>
+
+      {/* Step 2：籌碼面 */}
+      <div className="border-t border-[#2a2a4a]">
+        <StepHeader step={2} label="▸ Step 2：籌碼面條件" />
+        {open[2] && (
+          <div className="flex gap-4 flex-wrap pt-1">
+            <Toggle label="外資今日買超" checked={params.foreign_net_positive} onChange={setBool('foreign_net_positive')} />
+            <Toggle label="投信今日買超" checked={params.trust_net_positive} onChange={setBool('trust_net_positive')} />
+            <NumInput
+              label="融資增減 ≤ (%)"
+              hint="負值=要求遞減，如 -5 代表近期降幅≥5%，空白=不限"
+              value={params.max_margin_change_pct}
+              onChange={setNum('max_margin_change_pct')}
+            />
+          </div>
+        )}
+      </div>
+
+      {/* Step 3：技術面 */}
+      <div className="border-t border-[#2a2a4a]">
+        <StepHeader step={3} label="▸ Step 3：技術面條件" />
+        {open[3] && (
+          <div className="flex gap-4 flex-wrap pt-1">
+            <Toggle label="站上月線 MA20" checked={params.above_ma20} onChange={setBool('above_ma20')} />
+            <Toggle label="站上季線 MA60" checked={params.above_ma60} onChange={setBool('above_ma60')} />
+            <NumInput label="KD K值 ≤" hint="0~100，空白=不限" value={params.max_kd_k} onChange={setNum('max_kd_k')} />
+            <NumInput label="RSI ≥" hint="0~100，空白=不限" value={params.min_rsi} onChange={setNum('min_rsi')} />
+            <NumInput label="RSI ≤" hint="0~100，空白=不限" value={params.max_rsi} onChange={setNum('max_rsi')} />
+          </div>
+        )}
+      </div>
+
+      {/* 評分篩選 */}
+      <div className="border-t border-[#2a2a4a] pt-3 flex flex-col gap-2">
+        <div className="flex items-center gap-2 flex-wrap">
+          <span className="text-xs text-gray-400 w-20 shrink-0">📊 品質分 ≥</span>
+          <div className="flex gap-1.5 flex-wrap">
+            {[0, 50, 60, 70, 80].map(v => (
+              <button key={v}
+                onClick={() => { setActivePreset(''); setParams(p => ({ ...p, min_quality_score: v })); }}
+                className={`px-2.5 py-1 text-xs rounded border transition-colors ${
+                  params.min_quality_score === v
+                    ? 'bg-blue-500 border-blue-500 text-white font-medium'
+                    : 'border-[#3a3a5a] text-gray-400 hover:border-blue-400 hover:text-white'
+                }`}
+              >
+                {v === 0 ? '不限' : `${v}+`}
+              </button>
+            ))}
+          </div>
+          <span className="text-[10px] text-gray-600">EPS・PE・毛利率・YoY・券資比</span>
+        </div>
+        <div className="flex items-center gap-2 flex-wrap">
+          <span className="text-xs text-gray-400 w-20 shrink-0">⚡ 活躍度 ≥</span>
+          <div className="flex gap-1.5 flex-wrap">
+            {[0, 50, 60, 70, 80].map(v => (
+              <button key={v}
+                onClick={() => { setActivePreset(''); setParams(p => ({ ...p, min_activity_score: v })); }}
+                className={`px-2.5 py-1 text-xs rounded border transition-colors ${
+                  params.min_activity_score === v
+                    ? 'bg-orange-500 border-orange-500 text-white font-medium'
+                    : 'border-[#3a3a5a] text-gray-400 hover:border-orange-400 hover:text-white'
+                }`}
+              >
+                {v === 0 ? '不限' : `${v}+`}
+              </button>
+            ))}
+          </div>
+          <span className="text-[10px] text-gray-600">外資・投信・量比・月線・RSI</span>
+        </div>
         <button
           onClick={() => onSubmit(params)}
           disabled={loading}
-          className="bg-[#7c83fd] text-white px-6 py-2 rounded-md text-sm hover:opacity-90 disabled:opacity-50 transition-opacity"
+          className="self-start mt-1 bg-[#7c83fd] text-white px-6 py-2 rounded-md text-sm hover:opacity-90 disabled:opacity-50 transition-opacity"
         >
           {loading ? '篩選中...' : '🔍 執行篩選'}
         </button>

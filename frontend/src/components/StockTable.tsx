@@ -40,9 +40,48 @@ export function StockTable({ data, onAddWatchlist }: Props) {
       ),
     }),
     col.accessor('name', { header: '名稱' }),
+    col.accessor('industry', {
+      header: '族群',
+      cell: info => <span className="text-xs text-gray-400">{info.getValue() ?? '-'}</span>,
+    }),
     col.accessor('price', {
       header: '股價',
-      cell: info => <span className="font-mono">{fmt(info.getValue(), 0)}</span>,
+      cell: info => <span className="font-mono">{fmt(info.getValue(), 1)}</span>,
+    }),
+    col.accessor('price_change_pct', {
+      header: '漲跌%',
+      cell: info => {
+        const pct = info.getValue();
+        const chg = info.row.original.price_change;
+        if (pct == null) return <span className="text-gray-500">-</span>;
+        const color = pct > 0 ? 'text-red-400' : pct < 0 ? 'text-green-400' : 'text-gray-400';
+        const sign = pct > 0 ? '+' : '';
+        const chgStr = chg != null ? ` (${chg > 0 ? '+' : ''}${chg})` : '';
+        return (
+          <span className={`font-mono font-medium ${color}`}>
+            {sign}{pct.toFixed(2)}%
+            <span className="text-xs opacity-70">{chgStr}</span>
+          </span>
+        );
+      },
+    }),
+    col.accessor('quality_score', {
+      header: '品質',
+      cell: info => {
+        const v = info.getValue();
+        if (v == null) return <span className="text-gray-500">-</span>;
+        const color = v >= 75 ? 'text-blue-300 font-bold' : v >= 55 ? 'text-blue-400' : 'text-gray-400';
+        return <span className={`font-mono ${color}`}>{v}</span>;
+      },
+    }),
+    col.accessor('activity_score', {
+      header: '活躍',
+      cell: info => {
+        const v = info.getValue();
+        if (v == null) return <span className="text-gray-500">-</span>;
+        const color = v >= 75 ? 'text-orange-300 font-bold' : v >= 55 ? 'text-orange-400' : 'text-gray-400';
+        return <span className={`font-mono ${color}`}>{v}</span>;
+      },
     }),
     col.accessor('eps_forecast', { header: 'EPS(預)', cell: info => fmt(info.getValue()) }),
     col.accessor('pe', { header: 'PE', cell: info => fmt(info.getValue()) }),
@@ -59,6 +98,26 @@ export function StockTable({ data, onAddWatchlist }: Props) {
             {v != null ? `${v >= 0 ? '+' : ''}${fmt(v)}%` : '-'}
           </span>
         );
+      },
+    }),
+    col.accessor('dividend_yield', {
+      header: '殖利率%',
+      cell: info => {
+        const v = info.getValue();
+        return <span className="text-yellow-400">{v != null ? `${fmt(v)}%` : '-'}</span>;
+      },
+    }),
+    col.accessor('pb_ratio', {
+      header: 'PB',
+      cell: info => fmt(info.getValue()),
+    }),
+    col.accessor('margin_change_pct', {
+      header: '融資增減%',
+      cell: info => {
+        const v = info.getValue() as number | null;
+        if (v == null) return <span className="text-gray-600">-</span>;
+        const color = v <= -5 ? 'text-green-400' : v >= 5 ? 'text-red-400' : 'text-gray-300';
+        return <span className={color}>{v > 0 ? '+' : ''}{v}%</span>;
       },
     }),
     col.display({
@@ -115,7 +174,7 @@ export function StockTable({ data, onAddWatchlist }: Props) {
           ))}
           {data.length === 0 && (
             <tr>
-              <td colSpan={8} className="text-center py-8 text-gray-500">
+              <td colSpan={11} className="text-center py-8 text-gray-500">
                 尚無資料，請先執行篩選
               </td>
             </tr>

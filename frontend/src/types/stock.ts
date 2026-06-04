@@ -1,18 +1,28 @@
 export interface StockResult {
   symbol: string;
   name: string;
+  industry: string | null;
   price: number | null;
+  price_change: number | null;
+  price_change_pct: number | null;
+  quality_score: number | null;
+  activity_score: number | null;
   eps_forecast: number | null;
   pe: number | null;
   gross_margin: number | null;
   revenue_yoy: number | null;
+  dividend_yield: number | null;
+  pb_ratio: number | null;
   foreign_net_5d: number;
   trust_net_5d: number;
   dealer_net_5d: number;
   margin_ratio: number | null;
+  margin_change_pct: number | null;
   above_ma20: boolean;
+  above_ma60: boolean;
   kd_k: number | null;
   rsi14: number | null;
+  volume_ratio: number | null;
 }
 
 export interface ScreenerResult {
@@ -23,15 +33,25 @@ export interface ScreenerResult {
 }
 
 export interface ScreenerParams {
+  markets: string[];
+  sectors: string[];
   min_eps_forecast: number;
   min_gross_margin: number;
   min_revenue_yoy: number;
   max_pe: number;
-  foreign_days: number;
-  trust_days: number;
+  min_dividend_yield: number;
+  max_pb: number;
+  foreign_net_positive: boolean;
+  trust_net_positive: boolean;
   max_margin_ratio: number;
+  max_margin_change_pct: number;
   above_ma20: boolean;
+  above_ma60: boolean;
   max_kd_k: number;
+  min_rsi: number;
+  max_rsi: number;
+  min_quality_score: number;
+  min_activity_score: number;
 }
 
 export interface WatchlistItem {
@@ -62,6 +82,7 @@ export interface ChartData {
     ma5: number | null;
     ma10: number | null;
     ma20: number | null;
+    ma60: number | null;
     kd_k: number | null;
     kd_d: number | null;
     rsi14: number | null;
@@ -72,6 +93,22 @@ export interface ChartData {
 }
 
 export interface StockDetail extends StockResult {
+  market: string | null;
+  listing_date: string | null;
+  founding_date: string | null;
+  chairman: string | null;
+  ceo: string | null;
+  spokesperson: string | null;
+  phone: string | null;
+  address: string | null;
+  paid_capital: number | null;
+  website: string | null;
   margin_balance: number | null;
   short_balance: number | null;
+  chips_date: string | null;
+  foreign_net_today: number | null;
+  trust_net_today: number | null;
+  dealer_net_today: number | null;
+  volume_today: number | null;
+  volume_ratio: number | null;
 }

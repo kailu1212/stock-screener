@@ -9,7 +9,11 @@ backend/**/__pycache__/
 frontend/node_modules/
 frontend/dist/
 
+# docker
+.env
+
 # project
 .superpowers/
 *.pyc
 .DS_Store
+*.db

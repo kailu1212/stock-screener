@@ -1,6 +1,6 @@
 # backend/data/fetcher_finmind.py
 import os
-from datetime import date
+from datetime import date, datetime
 from FinMind.data import DataLoader
 from dotenv import load_dotenv
 
@@ -32,26 +32,36 @@ def fetch_chips(symbol: str, start: date, end: date) -> list[dict]:
         return []
 
 def _merge_chips(symbol: str, inst_df, margin_df) -> list[dict]:
+    # FinMind 欄位: date, stock_id, buy, sell, name（無 diff 欄位，需自己計算）
+    _FOREIGN = {"Foreign_Investor", "Foreign_Dealer_Self"}
+    _TRUST   = {"Investment_Trust"}
+    _DEALER  = {"Dealer_self", "Dealer_Hedging"}
+
     result = {}
     if inst_df is not None and not inst_df.empty:
         for _, row in inst_df.iterrows():
             d = str(row["date"])[:10]
+            d_obj = date.fromisoformat(d)
             if d not in result:
-                result[d] = {"symbol": symbol, "date": d, "foreign_net": 0, "trust_net": 0, "dealer_net": 0}
-            name = row.get("name", "")
-            diff = int(row.get("diff", 0))
-            if "外資" in str(name):
+                result[d] = {"symbol": symbol, "date": d_obj, "foreign_net": 0, "trust_net": 0, "dealer_net": 0}
+            name = str(row.get("name", ""))
+            try:
+                diff = int(row.get("buy", 0)) - int(row.get("sell", 0))
+            except (ValueError, TypeError):
+                diff = 0
+            if name in _FOREIGN:
                 result[d]["foreign_net"] += diff
-            elif "投信" in str(name):
+            elif name in _TRUST:
                 result[d]["trust_net"] += diff
-            elif "自營" in str(name):
+            elif name in _DEALER:
                 result[d]["dealer_net"] += diff
 
     if margin_df is not None and not margin_df.empty:
         for _, row in margin_df.iterrows():
             d = str(row["date"])[:10]
+            d_obj = date.fromisoformat(d)
             if d not in result:
-                result[d] = {"symbol": symbol, "date": d, "foreign_net": 0, "trust_net": 0, "dealer_net": 0}
+                result[d] = {"symbol": symbol, "date": d_obj, "foreign_net": 0, "trust_net": 0, "dealer_net": 0}
             result[d]["margin_balance"] = int(row.get("MarginPurchaseBalance", 0))
             result[d]["short_balance"] = int(row.get("ShortSaleBalance", 0))
             mb = result[d].get("margin_balance", 1) or 1
@@ -64,7 +74,7 @@ def fetch_monthly_revenue(symbol: str, start: date) -> list[dict]:
     """抓取月營收，period 格式為 'YYYY-MM'。"""
     try:
         dl = _get_loader()
-        df = dl.taiwan_stock_monthly_revenue(
+        df = dl.taiwan_stock_month_revenue(
             stock_id=symbol,
             start_date=start.isoformat(),
         )
@@ -82,7 +92,7 @@ def fetch_monthly_revenue(symbol: str, start: date) -> list[dict]:
         return []
 
 def fetch_fundamentals(symbol: str, start: date) -> list[dict]:
-    """抓取財報（毛利率、EPS 等），period 格式為 'YYYYQn'。"""
+    """抓取財報（毛利率、EPS 等），period 格式為 'YYYY-MM-DD'（季報日期）。"""
     try:
         dl = _get_loader()
         df = dl.taiwan_stock_financial_statement(
@@ -91,21 +101,49 @@ def fetch_fundamentals(symbol: str, start: date) -> list[dict]:
         )
         if df is None or df.empty:
             return []
-        result = {}
+
+        # 以 date 為 key 彙整各指標
+        result: dict[str, dict] = {}
         for _, row in df.iterrows():
-            period = f"{row['year']}Q{row['quarter']}"
+            period = str(row["date"])[:10]
             if period not in result:
                 result[period] = {"symbol": symbol, "period": period}
             field = str(row.get("type", ""))
-            value = float(row.get("value", 0) or 0)
-            if "EPS" in field:
+            value = row.get("value")
+            if value is None:
+                continue
+            value = float(value)
+            if field == "EPS":
                 result[period]["eps"] = value
-            elif "毛利率" in field:
-                result[period]["gross_margin"] = value
-            elif "營業利益率" in field:
-                result[period]["operating_margin"] = value
-            elif "淨利率" in field:
-                result[period]["net_margin"] = value
-        return list(result.values())
+                result[period]["eps_forecast"] = value
+            elif field == "GrossProfit":
+                result[period]["_gross_profit"] = value
+            elif field == "Revenue":
+                result[period]["_revenue"] = value
+            elif field == "OperatingIncome":
+                result[period]["_op_income"] = value
+            elif field == "IncomeAfterTaxes":
+                result[period]["_net_income"] = value
+
+        # 計算比率
+        final = []
+        for period, r in result.items():
+            rev = r.get("_revenue") or 0
+            if rev > 0:
+                gp = r.get("_gross_profit")
+                op = r.get("_op_income")
+                ni = r.get("_net_income")
+                if gp is not None:
+                    r["gross_margin"] = round(gp / rev * 100, 1)
+                if op is not None:
+                    r["operating_margin"] = round(op / rev * 100, 1)
+                if ni is not None:
+                    r["net_margin"] = round(ni / rev * 100, 1)
+                r["revenue"] = rev
+            # 清除臨時欄位
+            for k in ("_gross_profit", "_revenue", "_op_income", "_net_income"):
+                r.pop(k, None)
+            final.append(r)
+        return final
     except Exception:
         return []

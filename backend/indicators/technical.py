@@ -7,6 +7,7 @@ def calc_ma(df: pd.DataFrame) -> pd.DataFrame:
     df["ma5"] = ta.sma(df["close"], length=5)
     df["ma10"] = ta.sma(df["close"], length=10)
     df["ma20"] = ta.sma(df["close"], length=20)
+    df["ma60"] = ta.sma(df["close"], length=60)
     return df
 
 
@@ -53,3 +54,84 @@ def calc_all_technical(df: pd.DataFrame) -> pd.DataFrame:
     df = calc_rsi(df)
     df = calc_macd(df)
     return df
+
+
+def calc_screener_signals(prices: list) -> dict:
+    """
+    快速計算篩選所需的最後一根數值，純 Python 實作避免 pandas_ta 開銷。
+    prices: list of objects with .open .high .low .close .volume (依日期升冪排列)
+    """
+    n = len(prices)
+    if n < 5:
+        latest = float(prices[-1].close) if prices else 0
+        prev = float(prices[-2].close) if n >= 2 else None
+        return {
+            "latest_close": latest,
+            "price_change": round(latest - prev, 2) if prev else None,
+            "price_change_pct": round((latest - prev) / prev * 100, 2) if prev else None,
+            "volume_ratio": None,
+            "above_ma20": None, "above_ma60": None, "kd_k": None, "rsi14": None,
+        }
+
+    closes = [float(p.close) for p in prices]
+    highs  = [float(p.high)  for p in prices]
+    lows   = [float(p.low)   for p in prices]
+    latest = closes[-1]
+
+    # MA20 / MA60
+    ma20 = sum(closes[-20:]) / min(n, 20) if n >= 20 else None
+    ma60 = sum(closes[-60:]) / min(n, 60) if n >= 60 else None
+
+    # RSI14（Wilder 平滑法）
+    rsi14 = None
+    if n >= 15:
+        deltas = [closes[i] - closes[i - 1] for i in range(1, n)]
+        avg_gain = sum(max(d, 0) for d in deltas[:14]) / 14
+        avg_loss = sum(max(-d, 0) for d in deltas[:14]) / 14
+        for d in deltas[14:]:
+            avg_gain = (avg_gain * 13 + max(d, 0)) / 14
+            avg_loss = (avg_loss * 13 + max(-d, 0)) / 14
+        if avg_loss == 0:
+            rsi14 = 100.0
+        else:
+            rsi14 = 100 - 100 / (1 + avg_gain / avg_loss)
+
+    # KD %K（9 期，Wilder 平滑，與 pandas_ta 行為一致）
+    kd_k = None
+    if n >= 9:
+        period = 9
+        raw_ks = []
+        for i in range(period - 1, n):
+            ph = max(highs[i - period + 1: i + 1])
+            pl = min(lows[i  - period + 1: i + 1])
+            raw_k = (closes[i] - pl) / (ph - pl) * 100 if ph != pl else 50.0
+            raw_ks.append(raw_k)
+        # Wilder 平滑 %K → smoothed %K（pandas_ta 預設 smooth_k=3）
+        sk = raw_ks[0]
+        for rk in raw_ks[1:]:
+            sk = (sk * 2 + rk) / 3
+        kd_k = sk
+
+    # 量比（今日量 / 近5日均量）
+    volume_ratio = None
+    if n >= 6:
+        vols = [float(p.volume) for p in prices if p.volume]
+        if len(vols) >= 6:
+            avg_vol = sum(vols[-6:-1]) / 5
+            volume_ratio = round(vols[-1] / avg_vol, 2) if avg_vol > 0 else None
+
+    # 漲跌幅
+    prev = closes[-2] if n >= 2 else None
+    price_change = round(latest - prev, 2) if prev else None
+    price_change_pct = round((latest - prev) / prev * 100, 2) if prev else None
+
+    return {
+        "latest_close": latest,
+        "price_change": price_change,
+        "price_change_pct": price_change_pct,
+        "volume_ratio": volume_ratio,
+        "above_ma20": (latest > ma20) if ma20 is not None else None,
+        "above_ma60": (latest > ma60) if ma60 is not None else None,
+        "kd_k": kd_k,
+        "rsi14": rsi14,
+    }

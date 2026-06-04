@@ -3,7 +3,7 @@ from backend.models import Watchlist, Stock
 def test_health(client):
     response = client.get("/health")
     assert response.status_code == 200
-    assert response.json() == {"status": "ok"}
+    assert response.json()["status"] == "ok"
 
 def test_get_watchlist_empty(client):
     response = client.get("/watchlist/")

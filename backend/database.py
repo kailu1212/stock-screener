@@ -7,8 +7,16 @@ DATABASE_URL = os.getenv("DATABASE_URL", "sqlite:///./stock_screener.db")
 
 engine = create_engine(
     DATABASE_URL,
-    connect_args={"check_same_thread": False},
+    connect_args={"check_same_thread": False, "timeout": 30},
+    pool_pre_ping=True,
 )
+
+# WAL mode：讀寫可同時進行，避免 sync 背景寫入鎖死篩選器
+from sqlalchemy import event
+@event.listens_for(engine, "connect")
+def set_wal_mode(dbapi_conn, _):
+    dbapi_conn.execute("PRAGMA journal_mode=WAL")
+    dbapi_conn.execute("PRAGMA busy_timeout=10000")
 SessionLocal = sessionmaker(autocommit=False, autoflush=False, bind=engine)
 
 class Base(DeclarativeBase):

@@ -12,6 +12,15 @@ class Stock(Base):
     name: Mapped[str] = mapped_column(String(50), nullable=False)
     market: Mapped[Optional[str]] = mapped_column(String(10))
     industry: Mapped[Optional[str]] = mapped_column(String(50))
+    listing_date: Mapped[Optional[str]] = mapped_column(String(10))
+    founding_date: Mapped[Optional[str]] = mapped_column(String(10))
+    chairman: Mapped[Optional[str]] = mapped_column(String(50))
+    ceo: Mapped[Optional[str]] = mapped_column(String(50))
+    spokesperson: Mapped[Optional[str]] = mapped_column(String(50))
+    phone: Mapped[Optional[str]] = mapped_column(String(20))
+    address: Mapped[Optional[str]] = mapped_column(String(200))
+    paid_capital: Mapped[Optional[float]] = mapped_column(Float)
+    website: Mapped[Optional[str]] = mapped_column(String(200))
     updated_at: Mapped[Optional[datetime]] = mapped_column(DateTime)
 
 class StockPrice(Base):
@@ -39,6 +48,8 @@ class Fundamental(Base):
     net_margin: Mapped[Optional[float]] = mapped_column(Float)
     eps: Mapped[Optional[float]] = mapped_column(Float)
     eps_forecast: Mapped[Optional[float]] = mapped_column(Float)
+    dividend_yield: Mapped[Optional[float]] = mapped_column(Float)
+    pb_ratio: Mapped[Optional[float]] = mapped_column(Float)
 
 class Chip(Base):
     __tablename__ = "chips"

@@ -1,21 +1,76 @@
+import threading
+from datetime import date, datetime
 from apscheduler.schedulers.background import BackgroundScheduler
 from apscheduler.triggers.cron import CronTrigger
-from backend.database import SessionLocal
-from backend.data.sync import sync_prices, sync_chips, sync_fundamentals
+from backend.database import SessionLocal, engine
+from backend.data.sync import (
+    sync_stock_list, sync_sector, sync_prices, sync_chips, sync_margin, sync_pe,
+    sync_prices_history, sync_fundamentals,
+    sync_revenue_monthly, sync_quarterly_financials,
+    sync_fundamentals_all, needs_gross_margin_backfill,
+)
 
 _scheduler = BackgroundScheduler(timezone="Asia/Taipei")
 
-def _run_prices():
+
+def _latest_price_date() -> date | None:
+    from sqlalchemy import text as sa_text
+    with engine.connect() as conn:
+        val = conn.execute(sa_text("SELECT MAX(date) FROM stock_prices")).scalar()
+    return date.fromisoformat(str(val)[:10]) if val else None
+
+
+def _is_trading_day(d: date) -> bool:
+    return d.weekday() < 5  # 台灣國定假日暫不排除，只排週末
+
+
+def _missing_days(latest: date) -> int:
+    """計算從 latest 到今天之間缺少的交易日數（不含今日）。"""
+    today = date.today()
+    count = 0
+    cur = latest
+    while cur < today:
+        cur = date.fromordinal(cur.toordinal() + 1)
+        if _is_trading_day(cur) and cur < today:
+            count += 1
+    return count
+
+
+def _run_catchup():
+    """補齊停機期間缺失的歷史資料，接著抓今日最新資料。"""
     db = SessionLocal()
     try:
-        sync_prices(db)
+        sync_stock_list(db)
+        sync_sector(db)
+        sync_prices_history(db)   # 3 個月歷史，自動覆蓋補齊缺失日期
+        sync_prices(db)           # 今日全市場股價
+        sync_chips(db)            # 今日三大法人
+        sync_pe(db)               # 今日 PE / 殖利率 / PB
     finally:
         db.close()
 
-def _run_chips():
+
+def check_and_catchup():
+    """啟動時呼叫：若資料落後 > 1 個交易日，在背景補齊。"""
+    today = date.today()
+    if not _is_trading_day(today):
+        return
+    latest = _latest_price_date()
+    if latest is None or _missing_days(latest) >= 1:
+        threading.Thread(target=_run_catchup, daemon=True).start()
+
+def _run_daily():
+    """每個交易日收盤後：股價 → 三大法人 → PE/殖利率/PB → 月營收YoY → 季報"""
     db = SessionLocal()
     try:
+        sync_stock_list(db)
+        sync_sector(db)
+        sync_prices(db)
         sync_chips(db)
+        sync_margin(db)
+        sync_pe(db)
+        sync_revenue_monthly(db)
+        sync_quarterly_financials(db)
     finally:
         db.close()
 
@@ -26,17 +81,55 @@ def _run_fundamentals():
     finally:
         db.close()
 
+
+def _run_gross_margin_backfill():
+    """每小時自動補毛利率：有剩餘次數就抓，補完後自動停止。"""
+    db = SessionLocal()
+    try:
+        if not needs_gross_margin_backfill(db):
+            # 全部補齊，移除這個排程任務
+            try:
+                _scheduler.remove_job("gross_margin_backfill")
+            except Exception:
+                pass
+            return
+        sync_fundamentals_all(db)
+    finally:
+        db.close()
+
+
 def start_scheduler():
-    _scheduler.add_job(_run_prices, CronTrigger(hour=16, minute=0), id="prices")
-    _scheduler.add_job(_run_chips, CronTrigger(hour=18, minute=0), id="chips")
+    # 每個交易日 15:30（TWSE 收盤 13:30，資料約 15:00 後穩定）
+    _scheduler.add_job(
+        _run_daily,
+        CronTrigger(hour=15, minute=30, day_of_week="mon-fri"),
+        id="daily",
+        misfire_grace_time=3600,  # 錯過1小時內仍補跑
+        coalesce=True,
+    )
+    # 每月 10 日 08:00 抓月營收 YoY
     _scheduler.add_job(_run_fundamentals, CronTrigger(day=10, hour=8, minute=0), id="revenue")
+    # 季報（1/3/5/8 月 15 日）抓毛利率、EPS
     _scheduler.add_job(
         _run_fundamentals,
         CronTrigger(month="1,3,5,8", day=15, hour=8, minute=0),
         id="financials",
     )
+    # 毛利率補齊：每小時執行一次，補完後自動移除
+    db = SessionLocal()
+    try:
+        if needs_gross_margin_backfill(db):
+            _scheduler.add_job(
+                _run_gross_margin_backfill,
+                CronTrigger(minute=0),  # 每小時整點，充分利用 FinMind 600次/小時額度
+                id="gross_margin_backfill",
+                max_instances=1,
+                misfire_grace_time=600,
+            )
+    finally:
+        db.close()
     _scheduler.start()
 
 def stop_scheduler():
     if _scheduler.running:
-        _scheduler.shutdown()
+        _scheduler.shutdown(wait=False)  # 不等長時間背景 job，避免卡住 uvicorn reload

@@ -1,10 +1,27 @@
 # backend/data/sync.py
+import time
 from datetime import datetime, date, timedelta
 from sqlalchemy.orm import Session
 from sqlalchemy.dialects.sqlite import insert
 from backend.models import Stock, StockPrice, Chip, Fundamental, SyncLog
-from backend.data.fetcher_yfinance import fetch_prices, fetch_stock_list
-from backend.data.fetcher_finmind import fetch_chips, fetch_monthly_revenue, fetch_fundamentals
+from backend.data.fetcher_twse import (
+    fetch_all_prices_today,
+    fetch_otc_prices_today,
+    fetch_otc_stock_list,
+    fetch_prices_history,
+    fetch_chips_today,
+    fetch_otc_chips_today,
+    fetch_otc_pe_today,
+    fetch_otc_sector_map,
+    fetch_margin_today,
+    fetch_pe_today,
+    fetch_sector_map,
+    fetch_stock_list,
+    fetch_revenue_monthly_all,
+    fetch_quarterly_financials_all,
+    fetch_company_info,
+)
+
 
 def _log(db: Session, sync_type: str, status: str, records: int = 0, error: str = None, started_at: datetime = None):
     log = SyncLog(
@@ -18,16 +35,32 @@ def _log(db: Session, sync_type: str, status: str, records: int = 0, error: str 
     db.add(log)
     db.commit()
 
+
+def _upsert_prices(db: Session, records: list[dict]) -> int:
+    count = 0
+    for r in records:
+        if r.get("close") is None:
+            continue
+        stmt = insert(StockPrice).values(**r)
+        stmt = stmt.on_conflict_do_update(
+            index_elements=["symbol", "date"],
+            set_={k: r[k] for k in ("open", "high", "low", "close", "volume")},
+        )
+        db.execute(stmt)
+        count += 1
+    return count
+
+
 def sync_stock_list(db: Session) -> int:
     started = datetime.utcnow()
     try:
-        stocks = fetch_stock_list()
+        stocks = fetch_stock_list() + fetch_otc_stock_list()
         count = 0
         for s in stocks:
             stmt = insert(Stock).values(**s, updated_at=datetime.utcnow())
             stmt = stmt.on_conflict_do_update(
                 index_elements=["symbol"],
-                set_={"name": s["name"], "updated_at": datetime.utcnow()},
+                set_={"name": s["name"], "market": s["market"], "updated_at": datetime.utcnow()},
             )
             db.execute(stmt)
             count += 1
@@ -39,76 +72,252 @@ def sync_stock_list(db: Session) -> int:
         _log(db, "stock_list", "failed", error=str(e), started_at=started)
         return 0
 
-def sync_prices(db: Session, symbols: list[str] = None, days: int = 5) -> int:
+
+def sync_prices(db: Session, symbols: list[str] = None, days: int = None) -> int:
+    """
+    預設：一次抓今日全市場收盤價（1 個 TWSE API call）。
+    傳入 symbols 時：抓指定股票的歷史 2 個月資料。
+    """
+    started = datetime.utcnow()
+    try:
+        if symbols is None:
+            # 上市 + 上櫃今日收盤，各 1 次 API call
+            records = fetch_all_prices_today() + fetch_otc_prices_today()
+            traded_symbols = {r["symbol"] for r in records}
+
+            # 補寫無成交股票：沿用前一日收盤，volume=0
+            if traded_symbols:
+                today = records[0]["date"]  # 以實際回傳日期為準
+                all_symbols = [s.symbol for s in db.query(Stock).all()]
+                for sym in all_symbols:
+                    if sym in traded_symbols:
+                        continue
+                    prev = (
+                        db.query(StockPrice)
+                        .filter_by(symbol=sym)
+                        .order_by(StockPrice.date.desc())
+                        .first()
+                    )
+                    if prev and prev.close is not None and prev.date < today:
+                        records.append({
+                            "symbol": sym,
+                            "date": today,
+                            "open": prev.close,
+                            "high": prev.close,
+                            "low": prev.close,
+                            "close": prev.close,
+                            "volume": 0,
+                        })
+
+            count = _upsert_prices(db, records)
+            db.commit()
+            _log(db, "prices", "success", count, started_at=started)
+            return count
+        else:
+            count = 0
+            errors = 0
+            for symbol in symbols:
+                try:
+                    records = fetch_prices_history(symbol, months=2)
+                    count += _upsert_prices(db, records)
+                except Exception:
+                    errors += 1
+            db.commit()
+            status = "success" if errors == 0 else "partial"
+            _log(db, "prices", status, count, started_at=started)
+            return count
+    except Exception as e:
+        db.rollback()
+        _log(db, "prices", "failed", error=str(e), started_at=started)
+        return 0
+
+
+def sync_chips(db: Session, symbols: list[str] = None, days: int = None) -> int:
+    """
+    預設：一次抓今日全市場三大法人（TWSE + OTC 各一次 API call）。
+    """
+    started = datetime.utcnow()
+    try:
+        records = fetch_chips_today() + fetch_otc_chips_today()
+        if symbols is not None:
+            symbol_set = set(symbols)
+            records = [r for r in records if r["symbol"] in symbol_set]
+        count = 0
+        for r in records:
+            stmt = insert(Chip).values(**r)
+            stmt = stmt.on_conflict_do_update(
+                index_elements=["symbol", "date"],
+                set_={k: r[k] for k in r if k not in ("symbol", "date")},
+            )
+            db.execute(stmt)
+            count += 1
+        db.commit()
+        _log(db, "chips", "success", count, started_at=started)
+        return count
+    except Exception as e:
+        db.rollback()
+        _log(db, "chips", "failed", error=str(e), started_at=started)
+        return 0
+
+
+def sync_margin(db: Session) -> int:
+    """TWSE MI_MARGN OpenAPI：一次取得全市場融資餘額、融券餘額，upsert 進 chips 表。"""
+    started = datetime.utcnow()
+    try:
+        records = fetch_margin_today()
+        count = 0
+        for r in records:
+            stmt = insert(Chip).values(**r)
+            stmt = stmt.on_conflict_do_update(
+                index_elements=["symbol", "date"],
+                set_={k: r[k] for k in ("margin_balance", "short_balance", "margin_ratio")},
+            )
+            db.execute(stmt)
+            count += 1
+        db.commit()
+        _log(db, "margin", "success", count, started_at=started)
+        return count
+    except Exception as e:
+        db.rollback()
+        _log(db, "margin", "failed", error=str(e), started_at=started)
+        return 0
+
+
+def sync_pe(db: Session) -> int:
+    """
+    TWSE BWIBBU_ALL + TPEx pera_result：一次取得上市+上櫃 PE/殖利率/PB。
+    EPS = 最新收盤價 / PE，period = 今日日期。
+    """
+    started = datetime.utcnow()
+    try:
+        pe_data = fetch_pe_today() + fetch_otc_pe_today()
+        today_str = date.today().isoformat()
+
+        # 取得最新股價 map
+        from sqlalchemy import text as sa_text
+        rows = db.execute(
+            sa_text(
+                "SELECT sp.symbol, sp.close FROM stock_prices sp "
+                "INNER JOIN (SELECT symbol, MAX(date) as md FROM stock_prices GROUP BY symbol) latest "
+                "ON sp.symbol = latest.symbol AND sp.date = latest.md"
+            )
+        ).fetchall()
+        price_map = {r[0]: r[1] for r in rows}
+
+        count = 0
+        for row in pe_data:
+            sym = row["symbol"]
+            pe = row["pe"]
+            price = price_map.get(sym)
+            if pe is None or price is None or pe <= 0:
+                continue
+            eps = round(price / pe, 2)
+            dy = row.get("dividend_yield")
+            pb = row.get("pb")
+            record = {
+                "symbol": sym,
+                "period": today_str,
+                "eps": eps,
+                "eps_forecast": eps,
+                "dividend_yield": dy,
+                "pb_ratio": pb,
+            }
+            stmt = insert(Fundamental).values(**record)
+            stmt = stmt.on_conflict_do_update(
+                index_elements=["symbol", "period"],
+                set_={"eps": eps, "eps_forecast": eps, "dividend_yield": dy, "pb_ratio": pb},
+            )
+            db.execute(stmt)
+            count += 1
+
+        db.commit()
+        _log(db, "pe", "success", count, started_at=started)
+        return count
+    except Exception as e:
+        db.rollback()
+        _log(db, "pe", "failed", error=str(e), started_at=started)
+        return 0
+
+
+MAJOR_SYMBOLS = [
+    "2330","2317","2454","2308","2382","2303","2881","2882","2886","2891",
+    "2892","2884","2885","1301","1303","1326","6505","2002","2412","3711",
+    "2379","2395","3034","2408","2357","2353","2301","2327","2344","3008",
+    "2376","2360","4938","2337","3045","4904","2207","2105","1216","2912",
+    "2603","2609","2615","3661","6669","2383","6770","2049","1590","2385",
+    "2356","2324","3231","6415","3533","5274","6409","3105","6239","3014",
+    "2618","2915","9910",
+]
+
+
+def sync_sector(db: Session) -> int:
+    """從 TWSE t187ap03_L + TPEx 取得上市+上櫃產業別，更新 stocks.industry。"""
+    started = datetime.utcnow()
+    try:
+        sector_map = {**fetch_sector_map(), **fetch_otc_sector_map()}
+        count = 0
+        for symbol, sector in sector_map.items():
+            updated = db.query(Stock).filter_by(symbol=symbol).update({"industry": sector})
+            count += updated
+        db.commit()
+        _log(db, "sector", "success", count, started_at=started)
+        return count
+    except Exception as e:
+        db.rollback()
+        _log(db, "sector", "failed", error=str(e), started_at=started)
+        return 0
+
+
+def sync_prices_history(db: Session, symbols: list[str] = None) -> int:
+    """
+    拉全市場（或指定清單）最近 3 個月歷史股價，供計算 MA/KD/RSI 使用。
+    不傳 symbols 時抓全市場所有股票。約 1090 支 × 0.3s ≈ 18 分鐘。
+    """
     started = datetime.utcnow()
     if symbols is None:
-        symbols = [r.symbol for r in db.query(Stock.symbol).all()]
-    end = date.today()
-    start = end - timedelta(days=days + 5)
+        symbols = [s.symbol for s in db.query(Stock).all()]
     count = 0
     errors = 0
-    for symbol in symbols:
+    for i, symbol in enumerate(symbols):
         try:
-            records = fetch_prices(symbol, start=start, end=end)
-            for r in records:
-                stmt = insert(StockPrice).values(**r)
-                stmt = stmt.on_conflict_do_update(
-                    index_elements=["symbol", "date"],
-                    set_={k: r[k] for k in ("open", "high", "low", "close", "volume")},
-                )
-                db.execute(stmt)
-                count += 1
+            records = fetch_prices_history(symbol, months=3)
+            count += _upsert_prices(db, records)
+            if i % 20 == 19:
+                db.commit()
+            time.sleep(0.3)
         except Exception:
             errors += 1
     db.commit()
     status = "success" if errors == 0 else "partial"
-    _log(db, "prices", status, count, started_at=started)
+    _log(db, "history", status, count, started_at=started)
     return count
 
-def sync_chips(db: Session, symbols: list[str] = None, days: int = 10) -> int:
-    started = datetime.utcnow()
-    if symbols is None:
-        symbols = [r.symbol for r in db.query(Stock.symbol).all()]
-    end = date.today()
-    start = end - timedelta(days=days + 5)
-    count = 0
-    errors = 0
-    for symbol in symbols:
-        try:
-            records = fetch_chips(symbol, start=start, end=end)
-            for r in records:
-                stmt = insert(Chip).values(**r)
-                stmt = stmt.on_conflict_do_update(
-                    index_elements=["symbol", "date"],
-                    set_={k: r[k] for k in r if k not in ("symbol", "date")},
-                )
-                db.execute(stmt)
-                count += 1
-        except Exception:
-            errors += 1
+
+def sync_stock_history(db: Session, symbol: str) -> int:
+    """按需同步單支股票 3 個月歷史股價（在個股詳情頁呼叫）。"""
+    records = fetch_prices_history(symbol, months=3)
+    count = _upsert_prices(db, records)
     db.commit()
-    status = "success" if errors == 0 else "partial"
-    _log(db, "chips", status, count, started_at=started)
     return count
 
-def sync_fundamentals(db: Session, symbols: list[str] = None) -> int:
+
+def sync_fundamentals(db: Session) -> int:
+    """
+    用 FinMind 抓主要 63 支股票的季報（毛利率、EPS）和月營收（YoY）。
+    共約 126 次 API calls，遠低於 600 次/小時限制。
+    """
+    from backend.data.fetcher_finmind import fetch_fundamentals, fetch_monthly_revenue
+
     started = datetime.utcnow()
-    if symbols is None:
-        symbols = [r.symbol for r in db.query(Stock.symbol).all()]
-    start = date(date.today().year - 2, 1, 1)
     count = 0
     errors = 0
-    for symbol in symbols:
+    start_date = date(date.today().year - 2, 1, 1)
+
+    for symbol in MAJOR_SYMBOLS:
         try:
-            rev_records = fetch_monthly_revenue(symbol, start=start)
-            fund_records = fetch_fundamentals(symbol, start=start)
-            all_records = {r["period"]: r for r in rev_records}
-            for r in fund_records:
-                if r["period"] in all_records:
-                    all_records[r["period"]].update(r)
-                else:
-                    all_records[r["period"]] = r
-            for r in all_records.values():
+            # 季報：毛利率、EPS
+            fund_rows = fetch_fundamentals(symbol, start=start_date)
+            for r in fund_rows:
                 stmt = insert(Fundamental).values(**r)
                 stmt = stmt.on_conflict_do_update(
                     index_elements=["symbol", "period"],
@@ -118,7 +327,251 @@ def sync_fundamentals(db: Session, symbols: list[str] = None) -> int:
                 count += 1
         except Exception:
             errors += 1
+
+        try:
+            # 月營收：計算 YoY
+            rev_rows = fetch_monthly_revenue(symbol, start=start_date)
+            rev_map = {r["period"]: r["revenue"] for r in rev_rows}
+            for period, rev in rev_map.items():
+                year, month = period.split("-")
+                last_year_period = f"{int(year)-1}-{month}"
+                last_rev = rev_map.get(last_year_period)
+                yoy = round((rev - last_rev) / last_rev * 100, 1) if last_rev and last_rev > 0 else None
+                if yoy is not None:
+                    stmt = insert(Fundamental).values(
+                        symbol=symbol, period=period, revenue=rev, revenue_yoy=yoy
+                    )
+                    stmt = stmt.on_conflict_do_update(
+                        index_elements=["symbol", "period"],
+                        set_={"revenue": rev, "revenue_yoy": yoy},
+                    )
+                    db.execute(stmt)
+                    count += 1
+        except Exception:
+            errors += 1
+
+        time.sleep(0.2)  # 避免觸發 FinMind 限流
+
     db.commit()
     status = "success" if errors == 0 else "partial"
     _log(db, "fundamentals", status, count, started_at=started)
     return count
+
+
+def sync_revenue_monthly(db: Session) -> int:
+    """TWSE t187ap05_L：一次 API call 同步全市場月營收 + YoY。"""
+    started = datetime.utcnow()
+    try:
+        rows = fetch_revenue_monthly_all()
+        count = 0
+        for r in rows:
+            stmt = insert(Fundamental).values(**r)
+            stmt = stmt.on_conflict_do_update(
+                index_elements=["symbol", "period"],
+                set_={k: r[k] for k in r if k not in ("symbol", "period")},
+            )
+            db.execute(stmt)
+            count += 1
+        db.commit()
+        _log(db, "revenue_monthly", "success", count, started_at=started)
+        return count
+    except Exception as e:
+        db.rollback()
+        _log(db, "revenue_monthly", "failed", error=str(e), started_at=started)
+        return 0
+
+
+def sync_quarterly_financials(db: Session) -> int:
+    """TWSE t187ap14_L：一次 API call 同步全市場最近一季 EPS、營業利益率。"""
+    started = datetime.utcnow()
+    try:
+        rows = fetch_quarterly_financials_all()
+        count = 0
+        for r in rows:
+            stmt = insert(Fundamental).values(**r)
+            stmt = stmt.on_conflict_do_update(
+                index_elements=["symbol", "period"],
+                set_={k: r[k] for k in r if k not in ("symbol", "period")},
+            )
+            db.execute(stmt)
+            count += 1
+        db.commit()
+        _log(db, "quarterly_financials", "success", count, started_at=started)
+        return count
+    except Exception as e:
+        db.rollback()
+        _log(db, "quarterly_financials", "failed", error=str(e), started_at=started)
+        return 0
+
+
+def _finmind_remaining() -> int:
+    """查詢 FinMind 本小時剩餘 API 次數（消耗 1 次，盡量少呼叫）。"""
+    import os
+    from FinMind.data import DataLoader
+    try:
+        dl = DataLoader()
+        dl.login_by_token(api_token=os.getenv("FINMIND_TOKEN", ""))
+        return dl.api_usage_limit - dl.api_usage
+    except Exception:
+        return 999
+
+
+def sync_fundamentals_all(db: Session) -> int:
+    """
+    用 FinMind 補齊還沒有毛利率的股票，保留 50 次額度不用完。
+    只在開始查一次剩餘次數，之後自行遞減追蹤，避免每 50 支就消耗一次查詢。
+    """
+    from sqlalchemy import text as sa_text
+    from backend.data.fetcher_finmind import fetch_fundamentals
+    import logging
+
+    RESERVE = 50
+
+    started = datetime.utcnow()
+    count = 0
+    errors = 0
+    start_date = date(date.today().year - 2, 1, 1)
+
+    # 只查一次，後面自己追蹤（-1 per symbol call）
+    remaining = _finmind_remaining() - 1  # 扣掉剛才這次查詢
+    if remaining <= RESERVE:
+        _log(db, "fundamentals_all", "skipped", 0, started_at=started,
+             error=f"剩餘次數 {remaining} <= {RESERVE}，等下小時")
+        return 0
+
+    batch_limit = remaining - RESERVE
+    logging.getLogger(__name__).info(f"FinMind 剩餘 {remaining} 次，本批最多補 {batch_limit} 支")
+
+    rows = db.execute(sa_text("""
+        SELECT DISTINCT sp.symbol
+        FROM stock_prices sp
+        WHERE NOT EXISTS (
+            SELECT 1 FROM fundamentals f
+            WHERE f.symbol = sp.symbol AND f.gross_margin IS NOT NULL
+        )
+        LIMIT :limit
+    """), {"limit": batch_limit}).fetchall()
+
+    symbols = [r[0] for r in rows]
+    if not symbols:
+        _log(db, "fundamentals_all", "success", 0, started_at=started)
+        return 0
+
+    for i, symbol in enumerate(symbols):
+        remaining -= 1  # 每支消耗一次，不額外打 API 查詢
+        if remaining <= RESERVE:
+            logging.getLogger(__name__).info(f"預估剩餘次數達下限，本批停止於第 {i} 支")
+            break
+
+        try:
+            fund_rows = fetch_fundamentals(symbol, start=start_date)
+            for r in fund_rows:
+                stmt = insert(Fundamental).values(**r)
+                stmt = stmt.on_conflict_do_update(
+                    index_elements=["symbol", "period"],
+                    set_={k: r[k] for k in r if k not in ("symbol", "period")},
+                )
+                db.execute(stmt)
+                count += 1
+            if i % 20 == 19:
+                db.commit()
+        except Exception:
+            errors += 1
+        time.sleep(6)  # 600次/小時 = 每6秒1次
+
+    db.commit()
+    status = "success" if errors == 0 else "partial"
+    _log(db, "fundamentals_all", status, count, started_at=started)
+    return count
+
+
+def needs_gross_margin_backfill(db: Session) -> bool:
+    """檢查是否還有股票缺毛利率資料。"""
+    from sqlalchemy import text as sa_text
+    result = db.execute(sa_text("""
+        SELECT COUNT(*) FROM stock_prices sp
+        WHERE NOT EXISTS (
+            SELECT 1 FROM fundamentals f
+            WHERE f.symbol = sp.symbol AND f.gross_margin IS NOT NULL
+        )
+    """)).scalar()
+    return (result or 0) > 0
+
+
+def sync_chips_history(db: Session, months: int = 3) -> int:
+    """
+    用 FinMind 補齊 MAJOR_SYMBOLS 最近 N 個月歷史三大法人資料。
+    約 63 次 API calls；建議只在啟動時補一次。
+    """
+    from backend.data.fetcher_finmind import fetch_chips as finmind_fetch_chips
+
+    started = datetime.utcnow()
+    count = 0
+    errors = 0
+    start_date = date.today().replace(day=1)
+    for _ in range(months - 1):
+        first = start_date.replace(day=1)
+        start_date = (first - timedelta(days=1)).replace(day=1)
+    end_date = date.today()
+
+    # 先用第一支股票測試 FinMind 是否可用（避免 402 超限時浪費時間跑完63支）
+    test_rows = finmind_fetch_chips(MAJOR_SYMBOLS[0], start=start_date, end=end_date)
+    if not test_rows:
+        _log(db, "chips_history", "rate_limited", 0, started_at=started)
+        return 0
+
+    count += len(test_rows)
+    for r in test_rows:
+        r.setdefault("margin_ratio", 0.0)
+        stmt = insert(Chip).values(**r)
+        stmt = stmt.on_conflict_do_update(
+            index_elements=["symbol", "date"],
+            set_={k: r[k] for k in r if k not in ("symbol", "date")},
+        )
+        db.execute(stmt)
+    db.commit()
+
+    for symbol in MAJOR_SYMBOLS[1:]:
+        try:
+            rows = finmind_fetch_chips(symbol, start=start_date, end=end_date)
+            for r in rows:
+                r.setdefault("margin_ratio", 0.0)
+                stmt = insert(Chip).values(**r)
+                stmt = stmt.on_conflict_do_update(
+                    index_elements=["symbol", "date"],
+                    set_={k: r[k] for k in r if k not in ("symbol", "date")},
+                )
+                db.execute(stmt)
+                count += 1
+            db.commit()
+        except Exception:
+            errors += 1
+        time.sleep(0.3)
+
+    status = "success" if errors == 0 else "partial"
+    _log(db, "chips_history", status, count, started_at=started)
+    return count
+
+
+def sync_company_info(db: Session) -> int:
+    started = datetime.utcnow()
+    try:
+        info_map = fetch_company_info()
+        count = 0
+        for symbol, info in info_map.items():
+            stock = db.query(Stock).filter_by(symbol=symbol).first()
+            if not stock:
+                continue
+            for field in ("listing_date", "founding_date", "chairman", "ceo",
+                          "spokesperson", "phone", "address", "paid_capital", "website"):
+                val = info.get(field)
+                if val is not None:
+                    setattr(stock, field, val)
+            count += 1
+        db.commit()
+        _log(db, "company_info", "success", count, started_at=started)
+        return count
+    except Exception as e:
+        db.rollback()
+        _log(db, "company_info", "failed", error=str(e), started_at=started)
+        return 0

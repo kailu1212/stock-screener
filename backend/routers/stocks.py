@@ -1,3 +1,4 @@
+import math
 from fastapi import APIRouter, Depends, HTTPException
 from sqlalchemy.orm import Session
 import pandas as pd
@@ -6,8 +7,31 @@ from backend.models import Stock, StockPrice, Fundamental, Chip
 from backend.indicators.technical import calc_all_technical
 from backend.indicators.fundamental import calc_pe
 from backend.indicators.chips import calc_chips_summary
+from backend.data.sync import sync_stock_history
+
+def _clean(records: list[dict]) -> list[dict]:
+    return [{k: (None if isinstance(v, float) and math.isnan(v) else v) for k, v in row.items()} for row in records]
 
 router = APIRouter(prefix="/stocks", tags=["stocks"])
+
+
+@router.get("/search")
+def search_stocks(q: str, db: Session = Depends(get_db)):
+    """搜尋股票代碼或名稱，回傳最多 10 筆。"""
+    if not q or len(q.strip()) < 1:
+        return []
+    q = q.strip()
+    results = (
+        db.query(Stock)
+        .filter(
+            (Stock.symbol.ilike(f"%{q}%")) | (Stock.name.ilike(f"%{q}%"))
+        )
+        .order_by(Stock.symbol)
+        .limit(10)
+        .all()
+    )
+    return [{"symbol": s.symbol, "name": s.name, "sector": s.industry} for s in results]
+
 
 @router.get("/{symbol}")
 def get_stock_detail(symbol: str, db: Session = Depends(get_db)):
@@ -16,9 +40,24 @@ def get_stock_detail(symbol: str, db: Session = Depends(get_db)):
         raise HTTPException(status_code=404, detail="Stock not found")
 
     prices = db.query(StockPrice).filter_by(symbol=symbol).order_by(StockPrice.date).all()
-    latest_fund = (
+    # EPS/PE：用最新有 eps_forecast 的季報
+    latest_eps = (
         db.query(Fundamental)
-        .filter_by(symbol=symbol)
+        .filter(Fundamental.symbol == symbol, Fundamental.eps_forecast.isnot(None))
+        .order_by(Fundamental.period.desc())
+        .first()
+    )
+    # 毛利率：用最新有 gross_margin 的記錄
+    latest_gm = (
+        db.query(Fundamental)
+        .filter(Fundamental.symbol == symbol, Fundamental.gross_margin.isnot(None))
+        .order_by(Fundamental.period.desc())
+        .first()
+    )
+    # YoY 營收：用最新有 revenue_yoy 的記錄
+    latest_rev = (
+        db.query(Fundamental)
+        .filter(Fundamental.symbol == symbol, Fundamental.revenue_yoy.isnot(None))
         .order_by(Fundamental.period.desc())
         .first()
     )
@@ -31,7 +70,8 @@ def get_stock_detail(symbol: str, db: Session = Depends(get_db)):
     )
 
     latest_price = prices[-1].close if prices else None
-    pe = calc_pe(latest_price, latest_fund.eps_forecast if latest_fund else None)
+    eps = latest_eps.eps_forecast if latest_eps else None
+    pe = calc_pe(latest_price, eps)
 
     chips_records = [
         {"date": str(c.date), "foreign_net": c.foreign_net, "trust_net": c.trust_net,
@@ -52,26 +92,66 @@ def get_stock_detail(symbol: str, db: Session = Depends(get_db)):
         df = calc_all_technical(df)
         latest_row = df.iloc[-1]
         ma20_val = latest_row.get("ma20")
+        today_vol = int(df.iloc[-1]["volume"]) if df.iloc[-1].get("volume") else None
+        avg_vol_5d = df["volume"].iloc[-6:-1].mean() if len(df) >= 6 else None
+        vol_ratio = round(today_vol / avg_vol_5d, 2) if today_vol and avg_vol_5d and avg_vol_5d > 0 else None
         tech = {
             "above_ma20": bool(latest_price > ma20_val) if ma20_val and latest_price else False,
             "kd_k": float(latest_row["kd_k"]) if latest_row.get("kd_k") is not None else None,
             "rsi14": float(latest_row["rsi14"]) if latest_row.get("rsi14") is not None else None,
+            "volume_today": today_vol,
+            "volume_ratio": vol_ratio,
         }
+
+    chips_date = chips[0].date.isoformat() if chips else None
+    # 今日（最新一日）單日買賣超，單位：股，前端再除 1000 轉張
+    latest_chip = chips[0] if chips else None
+    today_chips = {
+        "foreign_net_today": latest_chip.foreign_net if latest_chip else None,
+        "trust_net_today": latest_chip.trust_net if latest_chip else None,
+        "dealer_net_today": latest_chip.dealer_net if latest_chip else None,
+    }
 
     return {
         "symbol": stock.symbol,
         "name": stock.name,
+        "industry": stock.industry,
+        "market": stock.market,
+        "listing_date": stock.listing_date,
+        "founding_date": stock.founding_date,
+        "chairman": stock.chairman,
+        "ceo": stock.ceo,
+        "spokesperson": stock.spokesperson,
+        "phone": stock.phone,
+        "address": stock.address,
+        "paid_capital": stock.paid_capital,
+        "website": stock.website,
         "price": latest_price,
         "pe": pe,
-        "eps_forecast": latest_fund.eps_forecast if latest_fund else None,
-        "gross_margin": latest_fund.gross_margin if latest_fund else None,
-        "revenue_yoy": latest_fund.revenue_yoy if latest_fund else None,
+        "eps_forecast": eps,
+        "gross_margin": latest_gm.gross_margin if latest_gm else None,
+        "revenue_yoy": latest_rev.revenue_yoy if latest_rev else None,
+        "chips_date": chips_date,
         **chips_summary,
+        **today_chips,
         **tech,
     }
 
 @router.get("/{symbol}/chart")
 def get_stock_chart(symbol: str, days: int = 60, db: Session = Depends(get_db)):
+    # 若歷史資料不足 60 筆，在背景補抓（不阻塞本次請求）
+    count = db.query(StockPrice).filter_by(symbol=symbol).count()
+    if count < 60:
+        import threading
+        from backend.database import SessionLocal as _SL
+        def _bg():
+            _db = _SL()
+            try:
+                sync_stock_history(_db, symbol)
+            finally:
+                _db.close()
+        threading.Thread(target=_bg, daemon=True).start()
+
     prices = (
         db.query(StockPrice)
         .filter_by(symbol=symbol)
@@ -80,7 +160,7 @@ def get_stock_chart(symbol: str, days: int = 60, db: Session = Depends(get_db)):
         .all()
     )
     if not prices:
-        raise HTTPException(status_code=404, detail="No price data")
+        return {"symbol": symbol, "candles": [], "indicators": []}
 
     df = pd.DataFrame([
         {"date": p.date, "open": p.open, "high": p.high, "low": p.low,
@@ -91,6 +171,6 @@ def get_stock_chart(symbol: str, days: int = 60, db: Session = Depends(get_db)):
 
     return {
         "symbol": symbol,
-        "candles": df[["date", "open", "high", "low", "close", "volume"]].to_dict("records"),
-        "indicators": df[["date", "ma5", "ma10", "ma20", "kd_k", "kd_d", "rsi14", "macd", "macd_signal", "macd_hist"]].to_dict("records"),
+        "candles": _clean(df[["date", "open", "high", "low", "close", "volume"]].to_dict("records")),
+        "indicators": _clean(df[["date", "ma5", "ma10", "ma20", "ma60", "kd_k", "kd_d", "rsi14", "macd", "macd_signal", "macd_hist"]].to_dict("records")),
     }
