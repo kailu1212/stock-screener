@@ -209,23 +209,36 @@ def sync_pe(db: Session) -> int:
             sym = row["symbol"]
             pe = row["pe"]
             price = price_map.get(sym)
-            if pe is None or price is None or pe <= 0:
-                continue
-            eps = round(price / pe, 2)
             dy = row.get("dividend_yield")
             pb = row.get("pb")
+
+            # EPS 只在 PE 有效時才算，殖利率/PB 不依賴 PE
+            eps = None
+            if pe and price and pe > 0:
+                eps = round(price / pe, 2)
+
+            # 三個欄位全空就不存
+            if eps is None and dy is None and pb is None:
+                continue
+
             record = {
                 "symbol": sym,
                 "period": today_str,
-                "eps": eps,
-                "eps_forecast": eps,
                 "dividend_yield": dy,
                 "pb_ratio": pb,
             }
+            if eps is not None:
+                record["eps"] = eps
+                record["eps_forecast"] = eps
+
             stmt = insert(Fundamental).values(**record)
+            update_set = {"dividend_yield": dy, "pb_ratio": pb}
+            if eps is not None:
+                update_set["eps"] = eps
+                update_set["eps_forecast"] = eps
             stmt = stmt.on_conflict_do_update(
                 index_elements=["symbol", "period"],
-                set_={"eps": eps, "eps_forecast": eps, "dividend_yield": dy, "pb_ratio": pb},
+                set_=update_set,
             )
             db.execute(stmt)
             count += 1
@@ -484,6 +497,101 @@ def sync_fundamentals_all(db: Session) -> int:
     status = "success" if errors == 0 else "partial"
     _log(db, "fundamentals_all", status, count, started_at=started)
     return count
+
+
+def sync_otc_revenue_monthly(db: Session) -> int:
+    """
+    用 FinMind 補齊上櫃股票月營收 YoY（TWSE bulk API 不含上櫃）。
+    每批最多消耗 batch_limit 次 FinMind 額度，補完後自動停止。
+    """
+    from sqlalchemy import text as sa_text
+    from backend.data.fetcher_finmind import fetch_monthly_revenue
+    import logging
+
+    RESERVE = 50
+    started = datetime.utcnow()
+    count = 0
+    errors = 0
+    start_date = date(date.today().year - 2, 1, 1)
+    cutoff_period = f"{date.today().year - 1}-01"
+
+    remaining = _finmind_remaining() - 1
+    if remaining <= RESERVE:
+        _log(db, "otc_revenue", "skipped", 0, started_at=started,
+             error=f"剩餘次數 {remaining} <= {RESERVE}")
+        return 0
+
+    batch_limit = remaining - RESERVE
+
+    # 取需要更新的上櫃股票（沒有近一年 revenue_yoy 的）
+    rows = db.execute(sa_text("""
+        SELECT DISTINCT s.symbol
+        FROM stocks s
+        WHERE s.market = 'OTC'
+          AND NOT EXISTS (
+              SELECT 1 FROM fundamentals f
+              WHERE f.symbol = s.symbol
+                AND f.revenue_yoy IS NOT NULL
+                AND f.period >= :cutoff
+          )
+        LIMIT :limit
+    """), {"cutoff": cutoff_period, "limit": batch_limit}).fetchall()
+
+    symbols = [r[0] for r in rows]
+    if not symbols:
+        _log(db, "otc_revenue", "success", 0, started_at=started)
+        return 0
+
+    for i, symbol in enumerate(symbols):
+        remaining -= 1
+        if remaining <= RESERVE:
+            break
+
+        try:
+            rev_rows = fetch_monthly_revenue(symbol, start=start_date)
+            rev_map = {r["period"]: r["revenue"] for r in rev_rows}
+            for period, rev in rev_map.items():
+                yr, mo = period.split("-")
+                prev_period = f"{int(yr)-1}-{mo}"
+                prev_rev = rev_map.get(prev_period)
+                yoy = round((rev - prev_rev) / prev_rev * 100, 1) if prev_rev and prev_rev > 0 else None
+                if yoy is not None:
+                    stmt = insert(Fundamental).values(
+                        symbol=symbol, period=period, revenue=rev, revenue_yoy=yoy
+                    )
+                    stmt = stmt.on_conflict_do_update(
+                        index_elements=["symbol", "period"],
+                        set_={"revenue": rev, "revenue_yoy": yoy},
+                    )
+                    db.execute(stmt)
+                    count += 1
+            if i % 20 == 19:
+                db.commit()
+        except Exception:
+            errors += 1
+        time.sleep(6)
+
+    db.commit()
+    status = "success" if errors == 0 else "partial"
+    _log(db, "otc_revenue", status, count, started_at=started)
+    return count
+
+
+def needs_otc_revenue_backfill(db: Session) -> bool:
+    """檢查是否還有上櫃股票缺近一年 revenue_yoy。"""
+    from sqlalchemy import text as sa_text
+    cutoff = f"{date.today().year - 1}-01"
+    result = db.execute(sa_text("""
+        SELECT COUNT(*) FROM stocks s
+        WHERE s.market = 'OTC'
+          AND NOT EXISTS (
+              SELECT 1 FROM fundamentals f
+              WHERE f.symbol = s.symbol
+                AND f.revenue_yoy IS NOT NULL
+                AND f.period >= :cutoff
+          )
+    """), {"cutoff": cutoff}).scalar()
+    return (result or 0) > 0
 
 
 def needs_gross_margin_backfill(db: Session) -> bool:

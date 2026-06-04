@@ -8,6 +8,7 @@ from backend.data.sync import (
     sync_prices_history, sync_fundamentals,
     sync_revenue_monthly, sync_quarterly_financials,
     sync_fundamentals_all, needs_gross_margin_backfill,
+    sync_otc_revenue_monthly, needs_otc_revenue_backfill,
 )
 
 _scheduler = BackgroundScheduler(timezone="Asia/Taipei")
@@ -97,6 +98,21 @@ def _run_gross_margin_backfill():
         db.close()
 
 
+def _run_otc_revenue_backfill():
+    """每小時補上櫃月營收 YoY，補完自動停止。"""
+    db = SessionLocal()
+    try:
+        if not needs_otc_revenue_backfill(db):
+            try:
+                _scheduler.remove_job("otc_revenue_backfill")
+            except Exception:
+                pass
+            return
+        sync_otc_revenue_monthly(db)
+    finally:
+        db.close()
+
+
 def _ensure_gross_margin_job():
     """每季財報後確保補齊 job 存在（若已補完會被移除，這裡重新加回來）。"""
     db = SessionLocal()
@@ -143,14 +159,23 @@ def start_scheduler():
         id="gross_margin_quarterly_trigger",
         misfire_grace_time=86400,
     )
-    # 毛利率補齊：每小時執行一次，補完後自動移除
     db = SessionLocal()
     try:
+        # 毛利率補齊：每小時整點，補完後自動移除
         if needs_gross_margin_backfill(db):
             _scheduler.add_job(
                 _run_gross_margin_backfill,
-                CronTrigger(minute=0),  # 每小時整點，充分利用 FinMind 600次/小時額度
+                CronTrigger(minute=0),
                 id="gross_margin_backfill",
+                max_instances=1,
+                misfire_grace_time=600,
+            )
+        # 上櫃月營收補齊：每小時 :30，與毛利率錯開，補完後自動移除
+        if needs_otc_revenue_backfill(db):
+            _scheduler.add_job(
+                _run_otc_revenue_backfill,
+                CronTrigger(minute=30),
+                id="otc_revenue_backfill",
                 max_instances=1,
                 misfire_grace_time=600,
             )

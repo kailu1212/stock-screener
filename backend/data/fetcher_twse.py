@@ -307,6 +307,31 @@ def fetch_pe_today() -> list[dict]:
     return result
 
 
+def fetch_pe_otc() -> list[dict]:
+    """TPEX tpex_mainboard_peratio_analysis：一次取得全上櫃 PE/殖利率/PB。"""
+    try:
+        data = requests.get(
+            "https://www.tpex.org.tw/openapi/v1/tpex_mainboard_peratio_analysis",
+            headers=_HEADERS, timeout=15,
+        ).json()
+    except Exception:
+        return []
+
+    result = []
+    for row in data:
+        code = row.get("SecuritiesCompanyCode", "").strip()
+        if not (code.isdigit() and len(code) == 4):
+            continue
+        try:
+            pe = _parse_float(row.get("PriceEarningRatio"))
+            dy = _parse_float(row.get("YieldRatio"))
+            pb = _parse_float(row.get("PriceBookRatio"))
+            result.append({"symbol": code, "pe": pe, "dividend_yield": dy, "pb": pb})
+        except (ValueError, KeyError):
+            continue
+    return result
+
+
 def fetch_revenue_monthly_all() -> list[dict]:
     """
     TWSE t187ap05_L：一次取得全市場最新月營收 + YoY。
