@@ -52,14 +52,14 @@ export function Scanner() {
   const [toast, setToast] = useState<string | null>(null);
 
   useEffect(() => {
-    watchlistApi.getOwners().then(lists => {
-      if (lists.length > 0) {
-        setWatchLists(lists);
-        setTargetList(prev => lists.includes(prev) ? prev : lists[0]);
-      } else {
-        setWatchLists(['預設']);
-      }
-    }).catch(() => setWatchLists(['預設']));
+    watchlistApi.getOwners().then(dbLists => {
+      const stored: string[] = (() => { try { return JSON.parse(localStorage.getItem('watchlist_lists') || '[]'); } catch { return []; } })();
+      const merged = Array.from(new Set([...stored, ...dbLists]));
+      setWatchLists(merged.length > 0 ? merged : ['預設']);
+    }).catch(() => {
+      const stored: string[] = (() => { try { return JSON.parse(localStorage.getItem('watchlist_lists') || '[]'); } catch { return []; } })();
+      setWatchLists(stored.length > 0 ? stored : ['預設']);
+    });
   }, []);
 
   useEffect(() => {

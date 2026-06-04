@@ -37,6 +37,7 @@ export function StockDetail() {
   const [chart, setChart] = useState<ChartData | null>(null);
   const [loading, setLoading] = useState(true);
   const [watchlistStatus, setWatchlistStatus] = useState<'idle' | 'adding' | 'added' | 'error'>('idle');
+  const [addedToList, setAddedToList] = useState<string | null>(null);
   const [mobileTab, setMobileTab] = useState<MobileTab>('chart');
   const [watchLists, setWatchLists] = useState<string[]>([]);
   const [showListPicker, setShowListPicker] = useState(false);
@@ -66,11 +67,12 @@ export function StockDetail() {
     setShowListPicker(false);
     try {
       await watchlistApi.add(symbol, listName);
+      setAddedToList(listName);
       setWatchlistStatus('added');
-      setTimeout(() => setWatchlistStatus('idle'), 1500);
+      setTimeout(() => { setWatchlistStatus('idle'); setAddedToList(null); }, 800);
     } catch {
       setWatchlistStatus('error');
-      setTimeout(() => setWatchlistStatus('idle'), 2000);
+      setTimeout(() => setWatchlistStatus('idle'), 1500);
     }
   };
 
@@ -82,12 +84,9 @@ export function StockDetail() {
     : stock.price_change_pct < 0 ? 'text-green-400'
     : 'text-gray-400';
 
-  const watchlistLabel = {
-    idle: '⭐',
-    adding: '...',
-    added: '✓',
-    error: '已在',
-  }[watchlistStatus];
+  const watchlistLabel = watchlistStatus === 'added' && addedToList
+    ? `✓ ${addedToList}`
+    : { idle: '⭐ 加入清單', adding: '...', added: '✓', error: '已存在' }[watchlistStatus];
 
   return (
     <div className="flex-1 overflow-auto">
