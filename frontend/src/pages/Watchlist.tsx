@@ -18,6 +18,14 @@ interface WatchlistRow {
 }
 
 export const ACTIVE_LIST_KEY = 'active_watchlist';
+const LISTS_KEY = 'watchlist_lists';
+
+function getStoredLists(): string[] {
+  try { return JSON.parse(localStorage.getItem(LISTS_KEY) || '[]'); } catch { return []; }
+}
+function saveStoredLists(lists: string[]) {
+  localStorage.setItem(LISTS_KEY, JSON.stringify(lists));
+}
 
 const pct = (v: number | null) => {
   if (v == null) return <span className="text-gray-600">-</span>;
@@ -52,11 +60,15 @@ export function Watchlist() {
         watchlistApi.getOwners(),
       ]);
       setAllItems(items);
-      const allLists = ownerList.length > 0 ? ownerList : ['預設'];
+      // 合併 localStorage 清單名稱 + 資料庫中有資料的清單
+      const stored = getStoredLists();
+      const merged = Array.from(new Set([...stored, ...ownerList]));
+      const allLists = merged.length > 0 ? merged : ['預設'];
+      saveStoredLists(allLists);
       setLists(allLists);
       setActiveList(prev => {
-        const stored = localStorage.getItem(ACTIVE_LIST_KEY);
-        const target = stored && allLists.includes(stored) ? stored : allLists[0];
+        const active = localStorage.getItem(ACTIVE_LIST_KEY);
+        const target = active && allLists.includes(active) ? active : allLists[0];
         localStorage.setItem(ACTIVE_LIST_KEY, target);
         return target;
       });
@@ -76,7 +88,9 @@ export function Watchlist() {
   const handleCreateList = async () => {
     const name = newListName.trim();
     if (!name || lists.includes(name)) return;
-    setLists(prev => [...prev, name]);
+    const next = [...lists, name];
+    setLists(next);
+    saveStoredLists(next);
     switchList(name);
     setNewListName('');
     setShowNewList(false);
@@ -86,13 +100,15 @@ export function Watchlist() {
     const count = allItems.filter(i => i.owner === listName).length;
     const msg = count > 0
       ? `確定刪除清單「${listName}」及其 ${count} 支股票？`
-      : `確定刪除空的清單「${listName}」？`;
+      : `確定刪除清單「${listName}」？`;
     if (!confirm(msg)) return;
-    await watchlistApi.clearAll(listName);
+    if (count > 0) await watchlistApi.clearAll(listName);
     const newLists = lists.filter(l => l !== listName);
-    setLists(newLists.length > 0 ? newLists : ['預設']);
+    const final = newLists.length > 0 ? newLists : ['預設'];
+    setLists(final);
+    saveStoredLists(final);
     setAllItems(prev => prev.filter(i => i.owner !== listName));
-    switchList(newLists.length > 0 ? newLists[0] : '預設');
+    switchList(final[0]);
   };
 
   const handleRenameList = async (oldName: string) => {
@@ -104,11 +120,12 @@ export function Watchlist() {
       await watchlistApi.add(item.symbol, newName, item.note ?? undefined).catch(() => {});
     }
     await watchlistApi.clearAll(oldName);
-    setLists(prev => prev.map(l => l === oldName ? newName : l));
+    const next = lists.map(l => l === oldName ? newName : l);
+    setLists(next);
+    saveStoredLists(next);
     setAllItems(prev => prev.map(i => i.owner === oldName ? { ...i, owner: newName } : i));
     if (activeList === oldName) switchList(newName);
     setRenamingList(null);
-    localStorage.setItem(ACTIVE_LIST_KEY, newName);
   };
 
   const displayedItems = allItems.filter(i => i.owner === activeList);
