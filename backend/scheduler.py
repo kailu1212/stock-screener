@@ -99,10 +99,10 @@ def _run_gross_margin_backfill():
 
 
 def start_scheduler():
-    # 每個交易日 15:30（TWSE 收盤 13:30，資料約 15:00 後穩定）
+    # 每個交易日 16:00（TWSE T86 三大法人約 15:30 發布，留緩衝）
     _scheduler.add_job(
         _run_daily,
-        CronTrigger(hour=15, minute=30, day_of_week="mon-fri"),
+        CronTrigger(hour=16, minute=0, day_of_week="mon-fri"),
         id="daily",
         misfire_grace_time=3600,  # 錯過1小時內仍補跑
         coalesce=True,

@@ -25,6 +25,7 @@ def sector_flow(days: int = 5, db: Session = Depends(get_db)):
         JOIN stocks s ON c.symbol = s.symbol
         WHERE c.date IN (
             SELECT DISTINCT date FROM chips
+            WHERE foreign_net IS NOT NULL
             ORDER BY date DESC
             LIMIT :days
         )

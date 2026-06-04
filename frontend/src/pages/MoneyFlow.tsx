@@ -73,6 +73,12 @@ export function MoneyFlow() {
     load(d);
   };
 
+  const isBeforeChipsTime = () => {
+    const now = new Date();
+    const tst = new Date(now.toLocaleString('en-US', { timeZone: 'Asia/Taipei' }));
+    return tst.getHours() < 16;
+  };
+
   const handleFillHistory = async () => {
     setSyncing(true);
     await syncApi.chipsHistory();
@@ -91,9 +97,12 @@ export function MoneyFlow() {
 
   return (
     <div className="flex-1 p-3 md:p-6 overflow-auto">
-      <div className="flex items-baseline gap-3 mb-4">
+      <div className="flex items-baseline gap-3 mb-4 flex-wrap">
         <h1 className="text-lg font-bold text-white">💰 資金流向</h1>
-        {lastUpdated && <span className="text-xs text-gray-500">籌碼更新：{lastUpdated}</span>}
+        {lastUpdated
+          ? <span className="text-xs text-gray-500">籌碼更新：{lastUpdated}</span>
+          : <span className="text-xs text-gray-600">每日 16:00 自動更新（TWSE 三大法人）</span>
+        }
       </div>
 
       {/* 控制列 */}
@@ -115,11 +124,11 @@ export function MoneyFlow() {
         </div>
         <button
           onClick={handleFillHistory}
-          disabled={syncing}
-          className="px-3 py-1 text-xs rounded border border-[#3a3a5a] text-gray-400 hover:border-yellow-500 hover:text-yellow-400 disabled:opacity-50 transition-colors"
-          title="補齊近 3 個月三大法人歷史資料（約需 1-2 分鐘），讓近五日/近20日顯示累積數字"
+          disabled={syncing || isBeforeChipsTime()}
+          className="px-3 py-1 text-xs rounded border border-[#3a3a5a] text-gray-400 hover:border-yellow-500 hover:text-yellow-400 disabled:opacity-50 disabled:cursor-not-allowed transition-colors"
+          title={isBeforeChipsTime() ? '每日 16:00 後才可補歷史（避免抓到不完整資料）' : '補齊近 3 個月三大法人歷史資料（約需 1-2 分鐘）'}
         >
-          {syncing ? '⏳ 補齊中...' : '📥 補歷史（讓近五日/近20日有資料）'}
+          {syncing ? '⏳ 補齊中...' : isBeforeChipsTime() ? '📥 補歷史（16:00 後開放）' : '📥 補歷史'}
         </button>
       </div>
 
@@ -129,9 +138,9 @@ export function MoneyFlow() {
         <div className="text-gray-500 text-sm py-8 text-center space-y-1">
           <div>尚無籌碼資料</div>
           <div className="text-xs text-gray-600">
-            TWSE 三大法人資料每日約 <span className="text-gray-400">15:30</span> 發布，系統將於 <span className="text-gray-400">15:35</span> 自動同步
+            TWSE 三大法人資料每日約 15:30 發布，系統將於 <span className="text-gray-400">16:00</span> 自動更新
           </div>
-          <div className="text-xs text-gray-600">首次使用請點「📥 補歷史」取得近 3 個月資料</div>
+          <div className="text-xs text-gray-600">首次使用請於 16:00 後點「📥 補歷史」取得近 3 個月資料</div>
         </div>
       ) : (
         <div className="flex flex-col gap-4">
