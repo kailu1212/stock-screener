@@ -48,6 +48,21 @@ export function Scanner() {
   const [error, setError] = useState<string | null>(null);
   const lastUpdated = useLastUpdated();
 
+  const [watchLists, setWatchLists] = useState<string[]>([]);
+  const [targetList, setTargetList] = useState<string>(() => localStorage.getItem('active_watchlist') || '預設');
+  const [toast, setToast] = useState<string | null>(null);
+
+  useEffect(() => {
+    watchlistApi.getOwners().then(lists => {
+      if (lists.length > 0) {
+        setWatchLists(lists);
+        setTargetList(prev => lists.includes(prev) ? prev : lists[0]);
+      } else {
+        setWatchLists(['預設']);
+      }
+    }).catch(() => setWatchLists(['預設']));
+  }, []);
+
   useEffect(() => {
     if (isReset) {
       sessionStorage.removeItem(CACHE_KEY);
@@ -57,6 +72,11 @@ export function Scanner() {
       navigate('/scanner', { replace: true, state: null });
     }
   }, [isReset]);  // eslint-disable-line react-hooks/exhaustive-deps
+
+  const showToast = (msg: string) => {
+    setToast(msg);
+    setTimeout(() => setToast(null), 2500);
+  };
 
   const handleSubmit = async (params: ScreenerParams) => {
     setLoading(true);
@@ -75,18 +95,24 @@ export function Scanner() {
   };
 
   const handleAddWatchlist = async (symbol: string) => {
-    const listName = localStorage.getItem('active_watchlist') || '預設';
     try {
-      await watchlistApi.add(symbol, listName);
-      alert(`${symbol} 已加入「${listName}」`);
-    } catch (e) {
-      console.error('Add watchlist failed:', e);
-      alert('加入失敗（可能已存在）');
+      await watchlistApi.add(symbol, targetList);
+      showToast(`${symbol} 已加入「${targetList}」`);
+    } catch (e: any) {
+      const is409 = e?.response?.status === 409;
+      showToast(is409 ? `${symbol} 已在「${targetList}」清單中` : '加入失敗，請稍後再試');
     }
   };
 
   return (
     <div className="flex-1 p-3 md:p-6 overflow-auto">
+      {/* Toast */}
+      {toast && (
+        <div className="fixed bottom-20 left-1/2 -translate-x-1/2 z-50 bg-[#1a1a2e] border border-[#2a2a4a] text-white text-xs px-4 py-2 rounded-full shadow-xl pointer-events-none">
+          {toast}
+        </div>
+      )}
+
       <div className="flex items-baseline gap-3 mb-4 flex-wrap">
         <h1 className="text-lg font-bold text-white">🔍 全市場掃描</h1>
         {lastUpdated && (
@@ -116,6 +142,18 @@ export function Scanner() {
             </div>
           ) : (
             <div className="bg-[#1a1a2e] border border-[#2a2a4a] rounded-lg overflow-hidden">
+              <div className="flex items-center gap-2 px-3 py-2 border-b border-[#2a2a4a]">
+                <span className="text-xs text-gray-500">⭐ 加入到：</span>
+                <select
+                  value={targetList}
+                  onChange={e => { setTargetList(e.target.value); localStorage.setItem('active_watchlist', e.target.value); }}
+                  className="bg-[#0f0f1e] border border-[#2a2a4a] text-white text-xs rounded px-2 py-1 focus:outline-none focus:border-[#7c83fd]"
+                >
+                  {watchLists.map(l => (
+                    <option key={l} value={l}>{l}</option>
+                  ))}
+                </select>
+              </div>
               <StockTable data={result.results} onAddWatchlist={handleAddWatchlist} />
             </div>
           )}
