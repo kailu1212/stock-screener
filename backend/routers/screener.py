@@ -52,7 +52,7 @@ def run_screener(params: ScreenerParams, db: Session = Depends(get_db)):
             FROM chips
             WHERE margin_balance IS NOT NULL
         ) t
-        WHERE rn <= 5
+        WHERE rn <= 20
         ORDER BY symbol, rn DESC
     """)).fetchall()
 
@@ -70,6 +70,7 @@ def run_screener(params: ScreenerParams, db: Session = Depends(get_db)):
     seen_fund: set[str] = set()
     seen_gm: set[str] = set()
     seen_yoy: set[str] = set()
+    yoy_history: dict[str, list[float]] = defaultdict(list)  # up to 12 months, DESC order
 
     for r in fund_rows:
         sym = r.symbol
@@ -86,6 +87,8 @@ def run_screener(params: ScreenerParams, db: Session = Depends(get_db)):
         if sym not in seen_yoy and r.revenue_yoy is not None:
             seen_yoy.add(sym)
             latest_yoy[sym] = r.revenue_yoy
+        if r.revenue_yoy is not None and len(yoy_history[r.symbol]) < 12:
+            yoy_history[r.symbol].append(r.revenue_yoy)
 
     chips_by_symbol: dict[str, list] = defaultdict(list)
     chips_latest: dict[str, dict] = {}  # rn=1 (最新一日)
@@ -122,10 +125,28 @@ def run_screener(params: ScreenerParams, db: Session = Depends(get_db)):
         price_change     = signals["price_change"]
         price_change_pct = signals["price_change_pct"]
         volume_ratio     = signals["volume_ratio"]
+        avg_volume_20d   = signals["avg_volume_20d"]
+        volume_ratio_20d = signals["volume_ratio_20d"]
         above_ma20       = signals["above_ma20"]
         above_ma60       = signals["above_ma60"]
         kd_k             = signals["kd_k"]
         rsi14            = signals["rsi14"]
+
+        # Revenue YoY derived signals
+        yoy_hist = yoy_history.get(symbol, [])
+        revenue_yoy_3m_avg = (
+            round(sum(yoy_hist[:3]) / len(yoy_hist[:3]), 1) if len(yoy_hist) >= 3 else None
+        )
+        latest_yoy_val = latest_yoy.get(symbol)
+        revenue_yoy_12m_high = (
+            (latest_yoy_val is not None and len(yoy_hist) >= 12 and latest_yoy_val >= max(yoy_hist))
+            if len(yoy_hist) >= 12 else None
+        )
+
+        # Foreign net 20-day average (from extended chips_by_symbol, up to 20 rows)
+        chip_recs = chips_by_symbol.get(symbol, [])
+        fn_vals = [r.get("foreign_net") or 0 for r in chip_recs]
+        foreign_net_20d_avg = round(sum(fn_vals) / len(fn_vals)) if len(fn_vals) >= 10 else None
 
         latest_chip = chips_latest.get(symbol, {})
         foreign_net_today = latest_chip.get("foreign_net")
@@ -159,6 +180,11 @@ def run_screener(params: ScreenerParams, db: Session = Depends(get_db)):
             "kd_k": kd_k,
             "rsi14": rsi14,
             **chips_summary,
+            "avg_volume_20d":       avg_volume_20d,
+            "volume_ratio_20d":     volume_ratio_20d,
+            "revenue_yoy_3m_avg":   revenue_yoy_3m_avg,
+            "revenue_yoy_12m_high": revenue_yoy_12m_high,
+            "foreign_net_20d_avg":  foreign_net_20d_avg,
         })
 
     return run_pipeline(all_data, params)
