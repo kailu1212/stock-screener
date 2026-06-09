@@ -321,8 +321,8 @@ def sync_sector(db: Session) -> int:
 def sync_prices_history(db: Session, symbols: list[str] = None) -> int:
     """
     拉全市場（或指定清單）最近 6 個月歷史股價，供計算 MA60/KD/RSI 使用。
-    MA60 需要 60 個交易日 lookback，6 個月 ≈ 126 個交易日，足夠支撐完整 MA60 圖線。
-    不傳 symbols 時抓全市場所有股票。約 1090 支 × 0.3s ≈ 18 分鐘。
+    MA60 需要 60 個交易日 lookback，8 個月 ≈ 165 個交易日，足夠支撐完整 MA60 圖線。
+    不傳 symbols 時抓全市場所有股票。約 1981 支 × 0.3s ≈ 10 分鐘。
     """
     started = datetime.utcnow()
     if symbols is None:
@@ -331,7 +331,7 @@ def sync_prices_history(db: Session, symbols: list[str] = None) -> int:
     errors = 0
     for i, symbol in enumerate(symbols):
         try:
-            records = fetch_prices_history(symbol, months=6)
+            records = fetch_prices_history(symbol, months=8)
             count += _upsert_prices(db, records)
             if i % 20 == 19:
                 db.commit()
@@ -345,8 +345,8 @@ def sync_prices_history(db: Session, symbols: list[str] = None) -> int:
 
 
 def sync_stock_history(db: Session, symbol: str) -> int:
-    """按需同步單支股票 6 個月歷史股價（在個股詳情頁呼叫）。"""
-    records = fetch_prices_history(symbol, months=6)
+    """按需同步單支股票 8 個月歷史股價（在個股詳情頁呼叫）。"""
+    records = fetch_prices_history(symbol, months=8)
     count = _upsert_prices(db, records)
     db.commit()
     return count
