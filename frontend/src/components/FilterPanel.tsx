@@ -47,8 +47,8 @@ const EMPTY_PARAMS: ScreenerParams = {
   trust_net_today_positive: false,
   min_foreign_net_ratio_vs_20d: 0,
   institutional_signal_any: false,
-  min_avg_volume: 0,
-  min_volume_ratio_20d: 0,
+  min_avg_volume: NO_LIMIT_MIN,
+  min_volume_ratio_20d: NO_LIMIT_MIN,
 };
 
 interface Preset {
@@ -380,13 +380,25 @@ export function FilterPanel({ onSubmit, loading, initialParams }: Props) {
       <div>
         <StepHeader step={1} label="▸ Step 1：基本面條件" />
         {open[1] && (
-          <div className="flex gap-4 flex-wrap pt-1">
-            <NumInput label="預估EPS ≥" hint="元，空白=不限" value={params.min_eps_forecast} onChange={setNum('min_eps_forecast')} />
-            <NumInput label="毛利率 ≥ (%)" hint="空白=不限" value={params.min_gross_margin} onChange={setNum('min_gross_margin')} />
-            <NumInput label="YoY營收 ≥ (%)" hint="年增率，空白=不限" value={params.min_revenue_yoy} onChange={setNum('min_revenue_yoy')} />
-            <NumInput label="PE ≤" hint="本益比，空白=不限" value={params.max_pe} onChange={setNum('max_pe')} />
-            <NumInput label="殖利率 ≥ (%)" hint="空白=不限" value={params.min_dividend_yield} onChange={setNum('min_dividend_yield')} />
-            <NumInput label="PB ≤" hint="股價淨值比，空白=不限" value={params.max_pb} onChange={setNum('max_pb')} />
+          <div className="flex flex-col gap-2 pt-1">
+            <div className="flex gap-4 flex-wrap">
+              <NumInput label="預估EPS ≥" hint="元，空白=不限" value={params.min_eps_forecast} onChange={setNum('min_eps_forecast')} />
+              <NumInput label="毛利率 ≥ (%)" hint="空白=不限" value={params.min_gross_margin} onChange={setNum('min_gross_margin')} />
+              <NumInput label="YoY營收 ≥ (%)" hint="年增率，空白=不限" value={params.min_revenue_yoy} onChange={setNum('min_revenue_yoy')} />
+              <NumInput label="PE ≤" hint="本益比，空白=不限" value={params.max_pe} onChange={setNum('max_pe')} />
+              <NumInput label="殖利率 ≥ (%)" hint="空白=不限" value={params.min_dividend_yield} onChange={setNum('min_dividend_yield')} />
+              <NumInput label="PB ≤" hint="股價淨值比，空白=不限" value={params.max_pb} onChange={setNum('max_pb')} />
+            </div>
+            {(params.revenue_yoy_12m_high || params.min_revenue_yoy_3m_avg > 0) && (
+              <div className="flex gap-1.5 flex-wrap">
+                {params.revenue_yoy_12m_high && (
+                  <span className="px-2 py-0.5 bg-amber-500/15 text-amber-400 text-xs rounded-full border border-amber-500/25">🔒 YoY 創12月新高</span>
+                )}
+                {params.min_revenue_yoy_3m_avg > 0 && (
+                  <span className="px-2 py-0.5 bg-amber-500/15 text-amber-400 text-xs rounded-full border border-amber-500/25">🔒 近3月YoY均值 ≥ {params.min_revenue_yoy_3m_avg}%</span>
+                )}
+              </div>
+            )}
           </div>
         )}
       </div>
@@ -395,15 +407,22 @@ export function FilterPanel({ onSubmit, loading, initialParams }: Props) {
       <div className="border-t border-[#2a2a4a]">
         <StepHeader step={2} label="▸ Step 2：籌碼面條件" />
         {open[2] && (
-          <div className="flex gap-4 flex-wrap pt-1">
-            <Toggle label="外資近5日買超" checked={params.foreign_net_positive} onChange={setBool('foreign_net_positive')} />
-            <Toggle label="投信近5日買超" checked={params.trust_net_positive} onChange={setBool('trust_net_positive')} />
-            <NumInput
-              label="融資增減 ≤ (%)"
-              hint="負值=要求遞減，如 -5 代表近期降幅≥5%，空白=不限"
-              value={params.max_margin_change_pct}
-              onChange={setNum('max_margin_change_pct')}
-            />
+          <div className="flex flex-col gap-2 pt-1">
+            <div className="flex gap-4 flex-wrap">
+              <Toggle label="外資近5日買超" checked={params.foreign_net_positive} onChange={setBool('foreign_net_positive')} />
+              <Toggle label="投信近5日買超" checked={params.trust_net_positive} onChange={setBool('trust_net_positive')} />
+              <NumInput
+                label="融資增減 ≤ (%)"
+                hint="負值=要求遞減，如 -5 代表近期降幅≥5%，空白=不限"
+                value={params.max_margin_change_pct}
+                onChange={setNum('max_margin_change_pct')}
+              />
+            </div>
+            {params.institutional_signal_any && (
+              <div className="flex gap-1.5 flex-wrap">
+                <span className="px-2 py-0.5 bg-amber-500/15 text-amber-400 text-xs rounded-full border border-amber-500/25">🔒 法人首買：投信今轉買 OR 外資買超 ≥ 近20日均值 2倍</span>
+              </div>
+            )}
           </div>
         )}
       </div>
@@ -420,6 +439,8 @@ export function FilterPanel({ onSubmit, loading, initialParams }: Props) {
             <NumInput label="KD K值 ≤" hint="動能指標 0~100" value={params.max_kd_k} onChange={setNum('max_kd_k')} />
             <NumInput label="RSI ≥" hint="超賣區 < 30" value={params.min_rsi} onChange={setNum('min_rsi')} />
             <NumInput label="RSI ≤" hint="超買區 > 70" value={params.max_rsi} onChange={setNum('max_rsi')} />
+            <NumInput label="均量 ≥ (張)" hint="20日均量，空白=不限" value={params.min_avg_volume} onChange={setNum('min_avg_volume')} />
+            <NumInput label="量比 ≥" hint="今日量/20日均量，空白=不限" value={params.min_volume_ratio_20d} onChange={setNum('min_volume_ratio_20d')} />
           </div>
         )}
       </div>
