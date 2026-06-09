@@ -112,13 +112,21 @@ def calc_screener_signals(prices: list) -> dict:
             sk = (sk * 2 + rk) / 3
         kd_k = sk
 
-    # 量比（今日量 / 近5日均量）
+    # 量比（今日量 / 近5日均量）& 日均量
     volume_ratio = None
+    avg_volume_20d = None
+    volume_ratio_20d = None
     if n >= 6:
         vols = [float(p.volume) for p in prices if p.volume]
         if len(vols) >= 6:
-            avg_vol = sum(vols[-6:-1]) / 5
-            volume_ratio = round(vols[-1] / avg_vol, 2) if avg_vol > 0 else None
+            avg_vol_5 = sum(vols[-6:-1]) / 5
+            volume_ratio = round(vols[-1] / avg_vol_5, 2) if avg_vol_5 > 0 else None
+    if n >= 21:
+        vols = [float(p.volume) for p in prices if p.volume]
+        if len(vols) >= 21:
+            avg_vol_20 = sum(vols[-21:-1]) / 20
+            avg_volume_20d = round(avg_vol_20)
+            volume_ratio_20d = round(vols[-1] / avg_vol_20, 2) if avg_vol_20 > 0 else None
 
     # 漲跌幅
     prev = closes[-2] if n >= 2 else None
@@ -130,8 +138,12 @@ def calc_screener_signals(prices: list) -> dict:
         "price_change": price_change,
         "price_change_pct": price_change_pct,
         "volume_ratio": volume_ratio,
+        "avg_volume_20d": avg_volume_20d,
+        "volume_ratio_20d": volume_ratio_20d,
         "above_ma20": (latest > ma20) if ma20 is not None else None,
         "above_ma60": (latest > ma60) if ma60 is not None else None,
+        "ma20_val": round(ma20, 2) if ma20 is not None else None,
+        "ma60_val": round(ma60, 2) if ma60 is not None else None,
         "kd_k": kd_k,
         "rsi14": rsi14,
     }
