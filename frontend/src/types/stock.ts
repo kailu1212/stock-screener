@@ -24,6 +24,11 @@ export interface StockResult {
   kd_k: number | null;
   rsi14: number | null;
   volume_ratio: number | null;
+  avg_volume_20d: number | null;
+  volume_ratio_20d: number | null;
+  revenue_yoy_3m_avg: number | null;
+  revenue_yoy_12m_high: boolean | null;
+  foreign_net_20d_avg: number | null;
 }
 
 export interface ScreenerResult {
@@ -48,11 +53,20 @@ export interface ScreenerParams {
   max_margin_change_pct: number;
   above_ma20: boolean;
   above_ma60: boolean;
+  ma20_range_pct: number;
+  ma60_range_pct: number;
   max_kd_k: number;
   min_rsi: number;
   max_rsi: number;
   min_quality_score: number;
   min_activity_score: number;
+  min_revenue_yoy_3m_avg: number;
+  revenue_yoy_12m_high: boolean;
+  trust_net_today_positive: boolean;
+  min_foreign_net_ratio_vs_20d: number;
+  institutional_signal_any: boolean;
+  min_avg_volume: number;
+  min_volume_ratio_20d: number;
 }
 
 export interface WatchlistItem {
