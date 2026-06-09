@@ -146,7 +146,7 @@ def run_screener(params: ScreenerParams, db: Session = Depends(get_db)):
         # Foreign net 20-day average (from extended chips_by_symbol, up to 20 rows)
         chip_recs = chips_by_symbol.get(symbol, [])
         fn_vals = [r.get("foreign_net") or 0 for r in chip_recs]
-        foreign_net_20d_avg = round(sum(fn_vals) / len(fn_vals)) if len(fn_vals) >= 10 else None
+        foreign_net_20d_avg = round(sum(fn_vals) / len(fn_vals)) if len(fn_vals) >= 5 else None
 
         latest_chip = chips_latest.get(symbol, {})
         foreign_net_today = latest_chip.get("foreign_net")
