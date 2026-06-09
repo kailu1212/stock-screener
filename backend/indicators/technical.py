@@ -70,7 +70,11 @@ def calc_screener_signals(prices: list) -> dict:
             "price_change": round(latest - prev, 2) if prev else None,
             "price_change_pct": round((latest - prev) / prev * 100, 2) if prev else None,
             "volume_ratio": None,
-            "above_ma20": None, "above_ma60": None, "kd_k": None, "rsi14": None,
+            "avg_volume_20d": None,
+            "volume_ratio_20d": None,
+            "above_ma20": None, "above_ma60": None,
+            "ma20_val": None, "ma60_val": None,
+            "kd_k": None, "rsi14": None,
         }
 
     closes = [float(p.close) for p in prices]
