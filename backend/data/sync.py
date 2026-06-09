@@ -33,7 +33,16 @@ def _log(db: Session, sync_type: str, status: str, records: int = 0, error: str 
         finished_at=datetime.utcnow(),
     )
     db.add(log)
-    db.commit()
+    for attempt in range(4):
+        try:
+            db.commit()
+            return
+        except Exception:
+            if attempt == 3:
+                db.rollback()
+                return
+            db.rollback()
+            time.sleep(1 + attempt)
 
 
 def _upsert_prices(db: Session, records: list[dict]) -> int:
@@ -81,11 +90,22 @@ def sync_prices(db: Session, symbols: list[str] = None, days: int = None) -> int
     started = datetime.utcnow()
     try:
         if symbols is None:
+            actual_today = date.today()
+
+            # 週末直接跳過
+            if actual_today.weekday() >= 5:
+                _log(db, "prices", "skipped", 0, error="weekend", started_at=started)
+                return 0
+
             # 上市 + 上櫃今日收盤，各 1 次 API call
             records = fetch_all_prices_today() + fetch_otc_prices_today()
             traded_symbols = {r["symbol"] for r in records}
 
-            # 補寫無成交股票：沿用前一日收盤，volume=0
+            # API 回傳的日期不是今天 → 今日休市（國定假日、颱風假等），跳過
+            if not records or records[0]["date"] != actual_today:
+                _log(db, "prices", "skipped", 0, error="market_closed", started_at=started)
+                return 0
+
             if traded_symbols:
                 today = records[0]["date"]  # 以實際回傳日期為準
                 all_symbols = [s.symbol for s in db.query(Stock).all()]
@@ -98,16 +118,27 @@ def sync_prices(db: Session, symbols: list[str] = None, days: int = None) -> int
                         .order_by(StockPrice.date.desc())
                         .first()
                     )
-                    if prev and prev.close is not None and prev.date < today:
-                        records.append({
-                            "symbol": sym,
-                            "date": today,
-                            "open": prev.close,
-                            "high": prev.close,
-                            "low": prev.close,
-                            "close": prev.close,
-                            "volume": 0,
-                        })
+                    if not prev or prev.close is None or prev.date >= today:
+                        continue
+                    # TWSE/OTC 未回傳此 symbol → 先向 FinMind 查詢今日資料
+                    try:
+                        history = fetch_prices_history(sym, months=1)
+                        today_rec = next((r for r in history if r["date"] == today), None)
+                        if today_rec and today_rec.get("volume", 0) > 0:
+                            records.append(today_rec)
+                            continue
+                    except Exception:
+                        pass
+                    # FinMind 也無今日資料（真的無成交）→ 沿用前一日收盤，volume=0
+                    records.append({
+                        "symbol": sym,
+                        "date": today,
+                        "open": prev.close,
+                        "high": prev.close,
+                        "low": prev.close,
+                        "close": prev.close,
+                        "volume": 0,
+                    })
 
             count = _upsert_prices(db, records)
             db.commit()
@@ -191,7 +222,13 @@ def sync_pe(db: Session) -> int:
     started = datetime.utcnow()
     try:
         pe_data = fetch_pe_today() + fetch_otc_pe_today()
-        today_str = date.today().isoformat()
+        if not pe_data:
+            _log(db, "pe", "skipped", 0, error="no data (market closed?)", started_at=started)
+            return 0
+        # 用股價最新交易日，避免假日/週六寫入錯誤日期
+        from sqlalchemy import text as sa_text2
+        latest_price_date = db.execute(sa_text2("SELECT MAX(date) FROM stock_prices")).scalar()
+        today_str = latest_price_date if latest_price_date else date.today().isoformat()
 
         # 取得最新股價 map
         from sqlalchemy import text as sa_text
@@ -283,7 +320,8 @@ def sync_sector(db: Session) -> int:
 
 def sync_prices_history(db: Session, symbols: list[str] = None) -> int:
     """
-    拉全市場（或指定清單）最近 3 個月歷史股價，供計算 MA/KD/RSI 使用。
+    拉全市場（或指定清單）最近 6 個月歷史股價，供計算 MA60/KD/RSI 使用。
+    MA60 需要 60 個交易日 lookback，6 個月 ≈ 126 個交易日，足夠支撐完整 MA60 圖線。
     不傳 symbols 時抓全市場所有股票。約 1090 支 × 0.3s ≈ 18 分鐘。
     """
     started = datetime.utcnow()
@@ -293,7 +331,7 @@ def sync_prices_history(db: Session, symbols: list[str] = None) -> int:
     errors = 0
     for i, symbol in enumerate(symbols):
         try:
-            records = fetch_prices_history(symbol, months=3)
+            records = fetch_prices_history(symbol, months=6)
             count += _upsert_prices(db, records)
             if i % 20 == 19:
                 db.commit()
@@ -307,8 +345,8 @@ def sync_prices_history(db: Session, symbols: list[str] = None) -> int:
 
 
 def sync_stock_history(db: Session, symbol: str) -> int:
-    """按需同步單支股票 3 個月歷史股價（在個股詳情頁呼叫）。"""
-    records = fetch_prices_history(symbol, months=3)
+    """按需同步單支股票 6 個月歷史股價（在個股詳情頁呼叫）。"""
+    records = fetch_prices_history(symbol, months=6)
     count = _upsert_prices(db, records)
     db.commit()
     return count
@@ -550,6 +588,7 @@ def sync_otc_revenue_monthly(db: Session) -> int:
         try:
             rev_rows = fetch_monthly_revenue(symbol, start=start_date)
             rev_map = {r["period"]: r["revenue"] for r in rev_rows}
+            wrote = 0
             for period, rev in rev_map.items():
                 yr, mo = period.split("-")
                 prev_period = f"{int(yr)-1}-{mo}"
@@ -565,6 +604,15 @@ def sync_otc_revenue_monthly(db: Session) -> int:
                     )
                     db.execute(stmt)
                     count += 1
+                    wrote += 1
+            # FinMind 沒有此股資料時寫入佔位符，避免下次重複抓
+            if wrote == 0:
+                placeholder_period = cutoff_period
+                stmt = insert(Fundamental).values(
+                    symbol=symbol, period=placeholder_period, revenue=None, revenue_yoy=None
+                )
+                stmt = stmt.on_conflict_do_nothing(index_elements=["symbol", "period"])
+                db.execute(stmt)
             if i % 20 == 19:
                 db.commit()
         except Exception:
@@ -577,8 +625,69 @@ def sync_otc_revenue_monthly(db: Session) -> int:
     return count
 
 
+def sync_otc_prices_history(db: Session) -> int:
+    """
+    用 FinMind 補齊上櫃股票歷史 K 線（TWSE STOCK_DAY API 不含上櫃）。
+    每次最多消耗 batch_limit 次 FinMind 額度，受 600次/小時限制。
+    """
+    from sqlalchemy import text as sa_text
+    from backend.data.fetcher_finmind import fetch_prices_history_finmind
+    import logging
+
+    RESERVE = 50
+    MIN_DAYS = 20  # 少於此天數才需要補
+
+    started = datetime.utcnow()
+    count = 0
+    errors = 0
+
+    remaining = _finmind_remaining() - 1
+    if remaining <= RESERVE:
+        _log(db, "otc_history", "skipped", 0, started_at=started,
+             error=f"剩餘次數 {remaining} <= {RESERVE}")
+        return 0
+
+    batch_limit = remaining - RESERVE
+
+    # 找上櫃股票中歷史天數不足的
+    rows = db.execute(sa_text("""
+        SELECT s.symbol FROM stocks s
+        WHERE s.market = 'OTC'
+          AND (
+            SELECT COUNT(*) FROM stock_prices sp WHERE sp.symbol = s.symbol
+          ) < :min_days
+        ORDER BY s.symbol
+        LIMIT :limit
+    """), {"min_days": MIN_DAYS, "limit": batch_limit}).fetchall()
+
+    symbols = [r[0] for r in rows]
+    if not symbols:
+        _log(db, "otc_history", "success", 0, started_at=started)
+        return 0
+
+    logging.getLogger(__name__).info(f"OTC history: {len(symbols)} symbols, FinMind 剩餘 {remaining}")
+
+    for i, symbol in enumerate(symbols):
+        remaining -= 1
+        if remaining <= RESERVE:
+            break
+        try:
+            records = fetch_prices_history_finmind(symbol, months=3)
+            count += _upsert_prices(db, records)
+            if i % 20 == 19:
+                db.commit()
+        except Exception:
+            errors += 1
+        time.sleep(6)
+
+    db.commit()
+    status = "success" if errors == 0 else "partial"
+    _log(db, "otc_history", status, count, started_at=started)
+    return count
+
+
 def needs_otc_revenue_backfill(db: Session) -> bool:
-    """檢查是否還有上櫃股票缺近一年 revenue_yoy。"""
+    """檢查是否還有上櫃股票尚未嘗試抓取月營收（包含 FinMind 無資料的佔位符記錄）。"""
     from sqlalchemy import text as sa_text
     cutoff = f"{date.today().year - 1}-01"
     result = db.execute(sa_text("""
@@ -587,7 +696,6 @@ def needs_otc_revenue_backfill(db: Session) -> bool:
           AND NOT EXISTS (
               SELECT 1 FROM fundamentals f
               WHERE f.symbol = s.symbol
-                AND f.revenue_yoy IS NOT NULL
                 AND f.period >= :cutoff
           )
     """), {"cutoff": cutoff}).scalar()
@@ -685,4 +793,130 @@ def sync_company_info(db: Session) -> int:
     except Exception as e:
         db.rollback()
         _log(db, "company_info", "failed", error=str(e), started_at=started)
+        return 0
+
+
+def needs_chips_history_backfill(db: Session, days: int = 20) -> bool:
+    """檢查是否還有股票的歷史籌碼資料不夠完整（最早日期晚於 start_date）。"""
+    from sqlalchemy import text
+    start_date = date.today() - timedelta(days=days + 14)
+    result = db.execute(text(
+        "SELECT COUNT(*) FROM ("
+        "  SELECT symbol FROM stocks WHERE symbol NOT IN (SELECT DISTINCT symbol FROM chips)"
+        "  UNION"
+        "  SELECT symbol FROM (SELECT symbol, MIN(date) as min_date FROM chips GROUP BY symbol)"
+        "  WHERE min_date > :start"
+        ")"
+    ), {"start": start_date.isoformat()}).scalar()
+    return (result or 0) > 0
+
+
+def sync_chips_history_all(db: Session, days: int = 20, calls_per_hour: int = 500) -> int:
+    """
+    補齊全市場所有股票近 N 個交易日的三大法人歷史資料。
+    rate: calls_per_hour 控制 API 頻率（預設 500/hr，留 100 給其他 jobs）。
+    """
+    from backend.data.fetcher_finmind import fetch_chips as finmind_fetch_chips
+    from sqlalchemy import text
+
+    started = datetime.utcnow()
+    # 近 20 交易日 ≈ 34 個日曆日（含假日緩衝）
+    start_date = date.today() - timedelta(days=days + 14)
+    end_date = date.today()
+    delay = 3600.0 / calls_per_hour  # seconds between calls
+
+    # 只跳過「最早資料日期 <= start_date」的股票（代表歷史已夠完整）
+    already_full = set(row[0] for row in db.execute(text(
+        "SELECT symbol FROM (SELECT symbol, MIN(date) as min_date FROM chips GROUP BY symbol) "
+        "WHERE min_date <= :start"
+    ), {"start": start_date.isoformat()}).fetchall())
+
+    all_symbols = [row[0] for row in db.execute(text(
+        "SELECT symbol FROM stocks ORDER BY symbol"
+    )).fetchall()]
+
+    pending = [s for s in all_symbols if s not in already_full]
+
+    if not pending:
+        _log(db, "chips_history_all", "success", 0, started_at=started)
+        return 0
+
+    # 先用第一支測試 API 是否可用
+    test_rows = finmind_fetch_chips(pending[0], start=start_date, end=end_date)
+    if test_rows is None:
+        _log(db, "chips_history_all", "rate_limited", 0, started_at=started)
+        return 0
+
+    count = 0
+    errors = 0
+
+    def _upsert_chip_rows(rows):
+        for r in rows:
+            r.setdefault("margin_ratio", 0.0)
+            stmt = insert(Chip).values(**r)
+            stmt = stmt.on_conflict_do_update(
+                index_elements=["symbol", "date"],
+                set_={k: r[k] for k in r if k not in ("symbol", "date")},
+            )
+            db.execute(stmt)
+
+    _upsert_chip_rows(test_rows)
+    count += len(test_rows)
+    db.commit()
+
+    for i, symbol in enumerate(pending[1:], 1):
+        time.sleep(delay)
+        try:
+            rows = finmind_fetch_chips(symbol, start=start_date, end=end_date)
+            if rows:
+                _upsert_chip_rows(rows)
+                count += len(rows)
+                db.commit()
+        except Exception:
+            errors += 1
+        # 每 100 支寫一次進度 log
+        if i % 100 == 0:
+            _log(db, "chips_history_all", "running", count, started_at=started)
+
+    status = "success" if errors == 0 else "partial"
+    _log(db, "chips_history_all", status, count, started_at=started)
+    return count
+
+
+def sync_calendar(db: Session) -> int:
+    """同步 TWSE + TPEx 除權息行事曆（今日起 60 天）。"""
+    from backend.data.fetcher_calendar import fetch_all_exdividend
+    from backend.models import CalendarEvent
+    started = datetime.utcnow()
+    start = date.today()
+    end = start + timedelta(days=60)
+    try:
+        rows = fetch_all_exdividend(start, end)
+        count = 0
+        for r in rows:
+            stmt = insert(CalendarEvent).values(
+                event_date=r["event_date"],
+                event_type=r["event_type"],
+                symbol=r["symbol"],
+                name=r["name"],
+                kind=r.get("kind"),
+                cash=r.get("cash"),
+                stock=r.get("stock"),
+                pay_date=r.get("pay_date"),
+                fetched_at=datetime.utcnow(),
+            )
+            stmt = stmt.on_conflict_do_update(
+                index_elements=["event_date", "event_type", "symbol"],
+                set_={"kind": r.get("kind"), "cash": r.get("cash"), "stock": r.get("stock"),
+                      "pay_date": r.get("pay_date"), "name": r.get("name"),
+                      "fetched_at": datetime.utcnow()},
+            )
+            db.execute(stmt)
+            count += 1
+        db.commit()
+        _log(db, "calendar", "success", count, started_at=started)
+        return count
+    except Exception as e:
+        db.rollback()
+        _log(db, "calendar", "failed", error=str(e), started_at=started)
         return 0
