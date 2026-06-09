@@ -35,11 +35,20 @@ const EMPTY_PARAMS: ScreenerParams = {
   max_margin_change_pct: NO_LIMIT_PE,
   above_ma20: false,
   above_ma60: false,
+  ma20_range_pct: NO_LIMIT_PE,
+  ma60_range_pct: NO_LIMIT_PE,
   max_kd_k: NO_LIMIT_KD,
   min_rsi: 0,
   max_rsi: 100,
   min_quality_score: 0,
   min_activity_score: 0,
+  min_revenue_yoy_3m_avg: 0,
+  revenue_yoy_12m_high: false,
+  trust_net_today_positive: false,
+  min_foreign_net_ratio_vs_20d: 0,
+  institutional_signal_any: false,
+  min_avg_volume: 0,
+  min_volume_ratio_20d: 0,
 };
 
 interface Preset {
@@ -64,7 +73,7 @@ const PRESETS: Preset[] = [
     label: '強勢股',
     desc: '股價同時站上 MA20（月線）與 MA60（季線）＋外資近5日買超，兩線同時站上才算真正多頭排列。強勢趨勢中 KD 長期偏高屬正常，不做限制。',
     params: { above_ma20: true, above_ma60: true, foreign_net_positive: true },
-    tags: ['站上月線 MA20', '站上季線 MA60', '外資近5日買超'],
+    tags: ['MA20', 'MA60', '外資近5日買超'],
   },
   {
     label: '底部反彈',
@@ -82,7 +91,7 @@ const PRESETS: Preset[] = [
     label: '籌碼聚焦',
     desc: '外資與投信同時買超，代表法人共識，籌碼集中度高，較有支撐。',
     params: { foreign_net_positive: true, trust_net_positive: true },
-    tags: ['外資今日買超', '投信今日買超'],
+    tags: ['外資近5日買超', '投信近5日買超'],
   },
   {
     label: 'RSI 超賣反彈',
@@ -98,21 +107,43 @@ const PRESETS: Preset[] = [
   },
   {
     label: '主力建倉',
-    desc: '外資 + 投信同步買超、融資近5日降幅≥5%（散戶撤退、法人接手），站上月線確認趨勢啟動。籌碼乾淨，主力悄悄進場的訊號。',
+    desc: '外資 + 投信同步買超、融資近5日降幅≥5%（散戶撤退、法人接手），MA20確認趨勢啟動。籌碼乾淨，主力悄悄進場的訊號。',
     params: { foreign_net_positive: true, trust_net_positive: true, max_margin_change_pct: -5, above_ma20: true },
-    tags: ['外資買超', '投信買超', '融資降幅≥5%', '站上月線'],
+    tags: ['外資買超', '投信買超', '融資降幅≥5%', 'MA20'],
   },
   {
     label: '成長飆股',
-    desc: 'YoY 月營收 ≥ 20%（高成長）+ EPS > 3 + 站上月線 + 外資買超，追蹤基本面加速、法人正在卡位的強勢成長股。',
+    desc: 'YoY 月營收 ≥ 20%（高成長）+ EPS > 3 + MA20 + 外資買超，追蹤基本面加速、法人正在卡位的強勢成長股。',
     params: { min_revenue_yoy: 20, min_eps_forecast: 3, above_ma20: true, foreign_net_positive: true },
-    tags: ['YoY ≥ 20%', 'EPS ≥ 3', '站上月線', '外資買超'],
+    tags: ['YoY ≥ 20%', 'EPS ≥ 3', 'MA20', '外資買超'],
   },
   {
     label: '蓄勢待漲',
     desc: '品質分 ≥ 60（基本面有料）+ 外資今日買超（法人剛開始進場）+ RSI 45~65（尚未超買）+ KD K ≤ 60（未在高檔），鎖定剛開始有動靜但價格尚未大漲、仍在起漲前蓄勢的股票。',
     params: { min_quality_score: 60, foreign_net_positive: true, min_rsi: 45, max_rsi: 65, max_kd_k: 60 },
     tags: ['品質分 ≥ 60', '外資今日買超', 'RSI 45~65', 'KD K ≤ 60'],
+  },
+  {
+    label: '價值防禦 (大盤下跌)',
+    desc: '大盤修正期間的防禦性選股：EPS ≥ 8（獲利實力雄厚）、毛利率 ≥ 30%（護城河夠寬）、PE ≤ 18（估值不貴）確保下檔安全；投信近5日買超（內資法人持續撐盤）；MA20 + MA60 均線多頭排列，不因大盤而崩。',
+    params: { min_eps_forecast: 8, min_gross_margin: 30, max_pe: 18, trust_net_positive: true, above_ma20: true, above_ma60: true },
+    tags: ['EPS ≥ 8', '毛利率 ≥ 30%', 'PE ≤ 18', '投信近5日買超', 'MA20', 'MA60'],
+  },
+  {
+    label: '營收黑馬',
+    desc: '最新月營收 YoY ≥ 35% 且創 12 個月新高、近三月均值 ≥ 30%（排除一次性）、毛利率 ≥ 30%、投信今日第一天轉買或外資今日買超 ≥ 20 日均值 2 倍、成交量 > 20 日均量 150% 且日均量 ≥ 1000 張。鎖定基本面突然出現極端利多爆發、法人第一天剛開始認錯回補的強勢瘋狗股。',
+    params: {
+      min_revenue_yoy: 35,
+      min_revenue_yoy_3m_avg: 30,
+      revenue_yoy_12m_high: true,
+      min_gross_margin: 30,
+      trust_net_today_positive: true,
+      min_foreign_net_ratio_vs_20d: 2.0,
+      institutional_signal_any: true,
+      min_avg_volume: 1000,
+      min_volume_ratio_20d: 1.5,
+    },
+    tags: ['YoY ≥ 35%', '近3月均值≥30%', 'YoY 12月新高', '毛利率≥30%', '法人首買', '爆量 >150%', '均量≥1000張'],
   },
 ];
 
@@ -126,12 +157,12 @@ function NumInput({
   label, hint, value, onChange, noLimitVal,
 }: { label: string; hint?: string; value: number; onChange: (v: number) => void; noLimitVal?: number }) {
   const noLimit = noLimitVal ?? (label.includes('≤') ? NO_LIMIT_PE : NO_LIMIT_MIN);
-  const isNoLimit = value >= 9000 || value <= -9000;
+  const isNoLimit = value == null || value >= 9000 || value <= -9000;
   const displayVal = isNoLimit ? '' : String(value);
   const [text, setText] = useState(displayVal);
 
   useEffect(() => {
-    const nl = value >= 9000 || value <= -9000;
+    const nl = value == null || value >= 9000 || value <= -9000;
     setText(nl ? '' : String(value));
   }, [value]);
 
@@ -365,8 +396,8 @@ export function FilterPanel({ onSubmit, loading, initialParams }: Props) {
         <StepHeader step={2} label="▸ Step 2：籌碼面條件" />
         {open[2] && (
           <div className="flex gap-4 flex-wrap pt-1">
-            <Toggle label="外資今日買超" checked={params.foreign_net_positive} onChange={setBool('foreign_net_positive')} />
-            <Toggle label="投信今日買超" checked={params.trust_net_positive} onChange={setBool('trust_net_positive')} />
+            <Toggle label="外資近5日買超" checked={params.foreign_net_positive} onChange={setBool('foreign_net_positive')} />
+            <Toggle label="投信近5日買超" checked={params.trust_net_positive} onChange={setBool('trust_net_positive')} />
             <NumInput
               label="融資增減 ≤ (%)"
               hint="負值=要求遞減，如 -5 代表近期降幅≥5%，空白=不限"
@@ -382,11 +413,13 @@ export function FilterPanel({ onSubmit, loading, initialParams }: Props) {
         <StepHeader step={3} label="▸ Step 3：技術面條件" />
         {open[3] && (
           <div className="flex gap-4 flex-wrap pt-1">
-            <Toggle label="站上月線 MA20" checked={params.above_ma20} onChange={setBool('above_ma20')} />
-            <Toggle label="站上季線 MA60" checked={params.above_ma60} onChange={setBool('above_ma60')} />
-            <NumInput label="KD K值 ≤" hint="0~100，空白=不限" value={params.max_kd_k} onChange={setNum('max_kd_k')} />
-            <NumInput label="RSI ≥" hint="0~100，空白=不限" value={params.min_rsi} onChange={setNum('min_rsi')} />
-            <NumInput label="RSI ≤" hint="0~100，空白=不限" value={params.max_rsi} onChange={setNum('max_rsi')} />
+            <Toggle label="MA20" checked={params.above_ma20} onChange={setBool('above_ma20')} />
+            <Toggle label="MA60" checked={params.above_ma60} onChange={setBool('above_ma60')} />
+            <NumInput label="MA20 ± %" value={params.ma20_range_pct} onChange={setNum('ma20_range_pct')} noLimitVal={NO_LIMIT_PE} />
+            <NumInput label="MA60 ± %" value={params.ma60_range_pct} onChange={setNum('ma60_range_pct')} noLimitVal={NO_LIMIT_PE} />
+            <NumInput label="KD K值 ≤" hint="動能指標 0~100" value={params.max_kd_k} onChange={setNum('max_kd_k')} />
+            <NumInput label="RSI ≥" hint="超賣區 < 30" value={params.min_rsi} onChange={setNum('min_rsi')} />
+            <NumInput label="RSI ≤" hint="超買區 > 70" value={params.max_rsi} onChange={setNum('max_rsi')} />
           </div>
         )}
       </div>
@@ -440,8 +473,8 @@ export function FilterPanel({ onSubmit, loading, initialParams }: Props) {
 
       </div>{/* end collapsible inner */}
 
-      {/* Mobile: always-visible quick run button when panel is closed */}
-      <div className="md:hidden px-4 pb-3">
+      {/* Mobile: quick run button when panel is collapsed */}
+      <div className={`md:hidden px-4 pb-3 ${panelOpen ? 'hidden' : 'block'}`}>
         <button
           onClick={() => onSubmit(params)}
           disabled={loading}
