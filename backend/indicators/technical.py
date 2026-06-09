@@ -116,17 +116,14 @@ def calc_screener_signals(prices: list) -> dict:
     volume_ratio = None
     avg_volume_20d = None
     volume_ratio_20d = None
-    if n >= 6:
-        vols = [float(p.volume) for p in prices if p.volume]
-        if len(vols) >= 6:
-            avg_vol_5 = sum(vols[-6:-1]) / 5
-            volume_ratio = round(vols[-1] / avg_vol_5, 2) if avg_vol_5 > 0 else None
-    if n >= 21:
-        vols = [float(p.volume) for p in prices if p.volume]
-        if len(vols) >= 21:
-            avg_vol_20 = sum(vols[-21:-1]) / 20
-            avg_volume_20d = round(avg_vol_20)
-            volume_ratio_20d = round(vols[-1] / avg_vol_20, 2) if avg_vol_20 > 0 else None
+    vols = [float(p.volume) for p in prices if p.volume]
+    if len(vols) >= 6:
+        avg_vol_5 = sum(vols[-6:-1]) / 5
+        volume_ratio = round(vols[-1] / avg_vol_5, 2) if avg_vol_5 > 0 else None
+    if len(vols) >= 21:
+        avg_vol_20 = sum(vols[-21:-1]) / 20
+        avg_volume_20d = round(avg_vol_20)
+        volume_ratio_20d = round(vols[-1] / avg_vol_20, 2) if avg_vol_20 > 0 else None
 
     # 漲跌幅
     prev = closes[-2] if n >= 2 else None
