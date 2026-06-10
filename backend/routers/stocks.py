@@ -152,11 +152,13 @@ def get_stock_chart(symbol: str, days: int = 60, db: Session = Depends(get_db)):
                 _db.close()
         threading.Thread(target=_bg, daemon=True).start()
 
+    # Fetch extra rows for MA/KD lookback, then trim to requested `days`
+    LOOKBACK = 120
     prices = (
         db.query(StockPrice)
         .filter_by(symbol=symbol)
         .order_by(StockPrice.date.desc())
-        .limit(days)
+        .limit(days + LOOKBACK)
         .all()
     )
     if not prices:
@@ -168,6 +170,7 @@ def get_stock_chart(symbol: str, days: int = 60, db: Session = Depends(get_db)):
         for p in reversed(prices)
     ])
     df = calc_all_technical(df)
+    df = df.iloc[-days:]  # return only the requested window to the frontend
 
     return {
         "symbol": symbol,

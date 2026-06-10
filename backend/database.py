@@ -16,7 +16,8 @@ from sqlalchemy import event
 @event.listens_for(engine, "connect")
 def set_wal_mode(dbapi_conn, _):
     dbapi_conn.execute("PRAGMA journal_mode=WAL")
-    dbapi_conn.execute("PRAGMA busy_timeout=10000")
+    dbapi_conn.execute("PRAGMA busy_timeout=30000")
+    dbapi_conn.execute("PRAGMA synchronous=NORMAL")
 SessionLocal = sessionmaker(autocommit=False, autoflush=False, bind=engine)
 
 class Base(DeclarativeBase):

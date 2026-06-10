@@ -81,7 +81,7 @@ export function StockTable({ data, watchLists, onAddWatchlist }: Props) {
     }),
     col.accessor('price', {
       header: '股價',
-      cell: info => <span className="font-mono">{fmt(info.getValue(), 1)}</span>,
+      cell: info => <span className="font-mono">{fmt(info.getValue(), 2)}</span>,
     }),
     col.accessor('price_change_pct', {
       header: '漲跌%',

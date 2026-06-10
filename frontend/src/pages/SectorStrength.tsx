@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { chipsApi, screenerApi, type SectorStrength } from '../api/client';
+import { chipsApi, screenerApi, syncApi, type SectorStrength } from '../api/client';
 import type { StockResult } from '../types/stock';
 
 const INDICATORS = [
@@ -188,12 +188,24 @@ export function SectorStrength() {
   const [loading, setLoading] = useState(true);
   const [showGuide, setShowGuide] = useState(false);
   const [expandedIndustry, setExpandedIndustry] = useState<string | null>(null);
+  const [lastUpdated, setLastUpdated] = useState<string | null>(null);
 
   useEffect(() => {
     chipsApi.sectorStrength()
       .then(setData)
       .catch(() => setData([]))
       .finally(() => setLoading(false));
+    syncApi.status().then(logs => {
+      const log = logs.find(l => l.sync_type === 'chips' && l.status === 'success');
+      if (log?.finished_at) {
+        const d = new Date(log.finished_at + 'Z');
+        setLastUpdated(d.toLocaleString('zh-TW', {
+          timeZone: 'Asia/Taipei',
+          month: '2-digit', day: '2-digit',
+          hour: '2-digit', minute: '2-digit',
+        }));
+      }
+    }).catch(() => {});
   }, []);
 
   const top3 = data.slice(0, 3);
@@ -207,6 +219,9 @@ export function SectorStrength() {
       <div className="flex items-baseline gap-3 mb-1 flex-wrap">
         <h1 className="text-lg font-bold text-white">🔥 強勢族群</h1>
         <span className="text-xs text-gray-500">綜合 RS × 同步比例 × 法人連買天數 × 共識</span>
+        {lastUpdated
+          ? <span className="text-xs text-gray-500">籌碼更新：{lastUpdated}</span>
+          : null}
         <span className="text-xs text-gray-600">每日 16:00 更新（16:00 前顯示昨日資料）</span>
       </div>
 

@@ -1,5 +1,6 @@
 import { useState, useEffect, useRef, useCallback } from 'react';
-import { globalApi, GlobalSnapshot } from '../api/client';
+import { globalApi } from '../api/client';
+import type { GlobalSnapshot } from '../api/client';
 
 const POLL_SECONDS = 300;
 

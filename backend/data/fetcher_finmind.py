@@ -147,3 +147,37 @@ def fetch_fundamentals(symbol: str, start: date) -> list[dict]:
         return final
     except Exception:
         return []
+
+
+def fetch_prices_history_finmind(symbol: str, months: int = 3) -> list[dict]:
+    """用 FinMind TaiwanStockPrice 抓取股票歷史日 K（上市+上櫃均可）。"""
+    import os, requests
+    from datetime import timedelta
+    token = os.getenv("FINMIND_TOKEN", "")
+    start = (date.today() - timedelta(days=months * 31)).isoformat()
+    try:
+        url = "https://api.finmindtrade.com/api/v4/data"
+        r = requests.get(url, params={
+            "dataset": "TaiwanStockPrice",
+            "data_id": symbol,
+            "start_date": start,
+            "token": token,
+        }, timeout=20)
+        data = r.json().get("data", [])
+        result = []
+        for row in data:
+            try:
+                result.append({
+                    "symbol": symbol,
+                    "date": date.fromisoformat(str(row["date"])[:10]),
+                    "open": float(row.get("open", 0)),
+                    "high": float(row.get("max", 0)),
+                    "low": float(row.get("min", 0)),
+                    "close": float(row.get("close", 0)),
+                    "volume": int(row.get("Trading_Volume", 0)),
+                })
+            except (KeyError, ValueError):
+                continue
+        return result
+    except Exception:
+        return []

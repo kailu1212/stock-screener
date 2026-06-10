@@ -223,7 +223,6 @@ def fetch_chips_today() -> list[dict]:
 
 def fetch_margin_today() -> list[dict]:
     """TWSE MI_MARGN OpenAPI：一次取得全市場今日融資餘額、融券餘額。"""
-    today = date.today()
     try:
         data = requests.get(
             "https://openapi.twse.com.tw/v1/exchangeReport/MI_MARGN",
@@ -231,6 +230,18 @@ def fetch_margin_today() -> list[dict]:
         ).json()
     except Exception:
         return []
+    if not data:
+        return []
+    # 用股價資料的最新交易日，避免週六/假日寫入錯誤日期
+    try:
+        import sqlite3, os
+        db_path = os.getenv("DATABASE_URL", "sqlite:///./stock_screener.db").replace("sqlite:///", "")
+        conn = sqlite3.connect(db_path)
+        row = conn.execute("SELECT MAX(date) FROM stock_prices").fetchone()
+        conn.close()
+        trade_date = date.fromisoformat(row[0]) if row[0] else date.today()
+    except Exception:
+        trade_date = date.today()
     result = []
     for row in data:
         code = row.get("股票代號", "").strip()
@@ -241,7 +252,7 @@ def fetch_margin_today() -> list[dict]:
         ratio = round(short / margin * 100, 1) if margin > 0 else 0.0
         result.append({
             "symbol": code,
-            "date": today,
+            "date": trade_date,
             "margin_balance": margin,
             "short_balance": short,
             "margin_ratio": ratio,

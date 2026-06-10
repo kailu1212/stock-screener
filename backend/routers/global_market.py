@@ -1,27 +1,39 @@
 from datetime import datetime, timezone, timedelta, date
 from fastapi import APIRouter
 import logging
+import os
 import requests
 import urllib3
+from bs4 import BeautifulSoup
 
 urllib3.disable_warnings(urllib3.exceptions.InsecureRequestWarning)
 
-_YF_HEADERS = {
-    "User-Agent": "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36",
-    "Accept": "application/json",
-}
-_YF_BASE = "https://query2.finance.yahoo.com/v8/finance/chart"
-
 _logger = logging.getLogger(__name__)
-
 router = APIRouter(prefix="/global", tags=["global"])
 
 TZ_TAIPEI = timezone(timedelta(hours=8))
+POLYGON_KEY = os.getenv("POLYGON_API_KEY", "")
+POLYGON_BASE = "https://api.polygon.io/v2/aggs"
+BOT_FX_URL = "https://rate.bot.com.tw/xrt?Lang=zh-TW"
+
+# 指數用 ETF 代理（Polygon 免費方案不支援 index tickers）
+INDEX_DEFS = [
+    ("SPY",  "S&P 500"),
+    ("QQQ",  "NASDAQ"),
+    ("DIA",  "道瓊"),
+]
+SEMI_DEFS = [
+    ("SOXX", "費城半導體", False),
+    ("NVDA", "NVDA",       False),
+    ("TSM",  "TSM ADR",    True),
+    ("QCOM", "高通",       False),
+]
+_ALL_SYMBOLS = {s for s, *_ in INDEX_DEFS + SEMI_DEFS}
 
 # ── FX cache ──────────────────────────────────────────────────────────
 _fx_cache: dict = {"rate": None, "date": None}
 
-# ── Snapshot cache（盤後快照，snapshot_mode 期間回傳此值）────────────
+# ── Snapshot cache ────────────────────────────────────────────────────
 _snapshot_cache: dict | None = None
 
 
@@ -31,44 +43,64 @@ def _is_snapshot_mode(now: datetime | None = None) -> bool:
         now = datetime.now(TZ_TAIPEI)
     taipei_now = now.astimezone(TZ_TAIPEI)
     h, m = taipei_now.hour, taipei_now.minute
-    # 05:00 <= time < 21:30
     after_five = h >= 5
     before_open = h < 21 or (h == 21 and m < 30)
     return after_five and before_open
 
 
-def _yf_get(symbol: str) -> dict | None:
-    """直接呼叫 Yahoo Finance Chart API，回傳 meta dict 或 None。"""
+def _last_weekdays(n: int) -> list[str]:
+    """回傳最近 n 個工作日日期（不含今天），格式 YYYY-MM-DD。"""
+    result = []
+    d = date.today() - timedelta(days=1)
+    while len(result) < n:
+        if d.weekday() < 5:
+            result.append(str(d))
+        d -= timedelta(days=1)
+    return result
+
+
+def _fetch_grouped(date_str: str) -> dict[str, dict]:
+    """抓取指定日期全市場日線，回傳 symbol→bar dict（只留我們需要的 7 檔）。"""
     try:
-        url = f"{_YF_BASE}/{symbol}?interval=1d&range=5d"
-        r = requests.get(url, headers=_YF_HEADERS, verify=False, timeout=10)
+        url = f"{POLYGON_BASE}/grouped/locale/us/market/stocks/{date_str}?adjusted=true&apiKey={POLYGON_KEY}"
+        r = requests.get(url, verify=False, timeout=15)
         r.raise_for_status()
         data = r.json()
-        result = data.get("chart", {}).get("result") or []
-        return result[0] if result else None
+        if data.get("resultsCount", 0) == 0:
+            return {}
+        return {bar["T"]: bar for bar in data.get("results", []) if bar["T"] in _ALL_SYMBOLS}
     except Exception as e:
-        _logger.debug("_yf_get(%s) failed: %s", symbol, e)
-        return None
+        _logger.warning("_fetch_grouped(%s) failed: %s", date_str, e)
+        return {}
 
 
 def _fetch_fx_rate() -> float | None:
-    """從 Yahoo Finance 取得 USDTWD 匯率，失敗回傳 None。"""
+    """爬取台灣銀行牌告匯率，取 USD 即期買入+賣出均值。"""
     try:
-        res = _yf_get("USDTWD%3DX")
-        if res:
-            closes = res.get("indicators", {}).get("quote", [{}])[0].get("close", [])
-            closes = [c for c in closes if c is not None]
-            if closes:
-                rate = float(closes[-1])
-                if rate > 20:
-                    return rate
+        headers = {"User-Agent": "Mozilla/5.0"}
+        r = requests.get(BOT_FX_URL, headers=headers, verify=False, timeout=10)
+        r.raise_for_status()
+        soup = BeautifulSoup(r.text, "html.parser")
+        for row in soup.select("table tbody tr"):
+            currency_td = row.select_one("td.currency")
+            if not currency_td:
+                continue
+            if "USD" not in currency_td.get_text():
+                continue
+            buy_td  = row.select_one("td[data-table='本行即期買入']")
+            sell_td = row.select_one("td[data-table='本行即期賣出']")
+            if buy_td and sell_td:
+                buy  = float(buy_td.get_text(strip=True))
+                sell = float(sell_td.get_text(strip=True))
+                return round((buy + sell) / 2, 4)
+        return None
     except Exception as e:
         _logger.warning("_fetch_fx_rate failed: %s", e)
-    return None
+        return None
 
 
 def refresh_fx() -> None:
-    """排程呼叫：更新 FX cache。失敗時保留舊值。"""
+    """排程 08:00 呼叫：更新 FX cache。失敗時保留舊值。"""
     rate = _fetch_fx_rate()
     if rate is not None:
         _fx_cache["rate"] = rate
@@ -76,86 +108,72 @@ def refresh_fx() -> None:
 
 
 def _get_fx() -> tuple[float | None, bool]:
-    """
-    回傳 (rate, is_stale)。
-    若 cache 是今天的就直接用；否則 lazy-fetch；失敗用舊值並標記 stale。
-    """
+    """回傳 (rate, is_stale)。cache 是今天就直接用；否則 lazy-fetch；失敗用舊值。"""
     today = str(date.today())
     if _fx_cache["date"] == today and _fx_cache["rate"] is not None:
         return _fx_cache["rate"], False
-    # lazy-fetch
     rate = _fetch_fx_rate()
     if rate is not None:
         _fx_cache["rate"] = rate
         _fx_cache["date"] = today
         return rate, False
-    # fallback
     if _fx_cache["rate"] is not None:
         return _fx_cache["rate"], True
     return None, True
 
 
-def _fetch_ticker_data(symbol: str) -> tuple[float | None, float | None]:
-    """回傳 (price, change_pct)。任何錯誤回傳 (None, None)。"""
+def _get_tsm_twd_price() -> float | None:
+    """從本地 DB 取台積電(2330)最新收盤價，避免額外 API 呼叫。"""
     try:
-        encoded = symbol.replace("^", "%5E").replace("=", "%3D")
-        res = _yf_get(encoded)
-        if not res:
-            return None, None
-        closes = res.get("indicators", {}).get("quote", [{}])[0].get("close", [])
-        closes = [c for c in closes if c is not None]
-        if len(closes) < 2:
-            return None, None
-        price = round(float(closes[-1]), 2)
-        prev = float(closes[-2])
-        if prev == 0:
-            return None, None
-        change_pct = round((price - prev) / prev * 100, 2)
-        return price, change_pct
+        from backend.database import engine
+        from sqlalchemy import text as sa_text
+        with engine.connect() as conn:
+            row = conn.execute(
+                sa_text("SELECT close FROM stock_prices WHERE symbol='2330' ORDER BY date DESC LIMIT 1")
+            ).fetchone()
+            return float(row[0]) if row else None
     except Exception as e:
-        _logger.debug("_fetch_ticker_data(%s) failed: %s", symbol, e)
-        return None, None
+        _logger.warning("_get_tsm_twd_price failed: %s", e)
+        return None
 
 
 def _build_live_data(snapshot_mode: bool = False) -> dict:
-    """呼叫 Yahoo Finance API 組裝完整 snapshot dict。"""
-    import time
+    """呼叫 Polygon.io 組裝完整 snapshot dict。"""
     fx, fx_stale = _get_fx()
 
-    index_defs = [
-        ("^GSPC", "S&P 500"),
-        ("^IXIC", "NASDAQ"),
-        ("^DJI",  "道瓊"),
-    ]
-    semi_defs = [
-        ("^SOX",  "費城半導體", False),
-        ("NVDA",  "NVDA",       False),
-        ("TSM",   "TSM ADR",    True),
-        ("QCOM",  "高通",       False),
-    ]
+    # 找最近 2 個有資料的交易日（最多試 4 個工作日，防美股假日）
+    candidate_dates = _last_weekdays(4)
+    trading_data: list[dict[str, dict]] = []
+    for d in candidate_dates:
+        bars = _fetch_grouped(d)
+        if bars:
+            trading_data.append(bars)
+        if len(trading_data) == 2:
+            break
 
-    indices = []
-    for symbol, name in index_defs:
-        price, change_pct = _fetch_ticker_data(symbol)
-        indices.append({"symbol": symbol, "name": name, "price": price, "change_pct": change_pct})
-        time.sleep(0.3)  # 避免 rate limiting
+    latest = trading_data[0] if len(trading_data) > 0 else {}
+    prev   = trading_data[1] if len(trading_data) > 1 else {}
 
-    # TSM ADR premium 需要 2330.TW
-    tsm_twd_price, _ = _fetch_ticker_data("2330.TW")
-    time.sleep(0.3)
+    def make_card(symbol: str, name: str) -> dict:
+        bar = latest.get(symbol, {})
+        prev_bar = prev.get(symbol, {})
+        price = round(float(bar["c"]), 2) if bar else None
+        change_pct = None
+        if bar and prev_bar and prev_bar.get("c", 0) > 0:
+            change_pct = round((bar["c"] - prev_bar["c"]) / prev_bar["c"] * 100, 2)
+        return {"symbol": symbol, "name": name, "price": price, "change_pct": change_pct}
 
+    indices = [make_card(sym, name) for sym, name in INDEX_DEFS]
+
+    tsm_twd = _get_tsm_twd_price()
     semis = []
-    for symbol, name, is_tsm in semi_defs:
-        price, change_pct = _fetch_ticker_data(symbol)
-        time.sleep(0.3)
+    for symbol, name, is_tsm in SEMI_DEFS:
+        card = make_card(symbol, name)
         adr_premium = None
-        if is_tsm and price is not None and fx is not None and tsm_twd_price is not None:
-            adr_premium = round((price * fx * 5 / tsm_twd_price - 1) * 100, 2)
-        semis.append({
-            "symbol": symbol, "name": name,
-            "price": price, "change_pct": change_pct,
-            "adr_premium": adr_premium,
-        })
+        if is_tsm and card["price"] and fx and tsm_twd:
+            adr_premium = round((card["price"] * fx / (tsm_twd * 10) - 1) * 100, 2)
+        card["adr_premium"] = adr_premium
+        semis.append(card)
 
     return {
         "fx_usdtwd": round(fx, 4) if fx else None,
@@ -171,8 +189,7 @@ def _build_live_data(snapshot_mode: bool = False) -> dict:
 def capture_snapshot() -> None:
     """排程 21:30 呼叫：抓取收盤資料存入 _snapshot_cache。"""
     global _snapshot_cache
-    data = _build_live_data(snapshot_mode=True)
-    _snapshot_cache = data
+    _snapshot_cache = _build_live_data(snapshot_mode=True)
 
 
 def get_snapshot() -> dict:
@@ -181,11 +198,9 @@ def get_snapshot() -> dict:
     if _is_snapshot_mode():
         if _snapshot_cache is not None:
             return _snapshot_cache
-        # 首次啟動尚無 cache：即時抓一次並存起來
         data = _build_live_data(snapshot_mode=True)
         _snapshot_cache = data
         return data
-    # 美股盤中：即時抓取
     return _build_live_data()
 
 

@@ -117,7 +117,7 @@ export function Scanner() {
         {lastUpdated && (
           <span className="text-xs text-gray-500">股價更新：{lastUpdated}</span>
         )}
-        <span className="text-xs text-gray-600">每日自動更新：股價 13:35・法人籌碼 16:00</span>
+        <span className="text-xs text-gray-600">每日自動更新：股價・法人籌碼 16:00</span>
       </div>
 
       <FilterPanel key={filterKey} onSubmit={handleSubmit} loading={loading} initialParams={initParams} />

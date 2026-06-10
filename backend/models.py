@@ -83,3 +83,18 @@ class SyncLog(Base):
     error_msg: Mapped[Optional[str]] = mapped_column(Text)
     started_at: Mapped[Optional[datetime]] = mapped_column(DateTime)
     finished_at: Mapped[Optional[datetime]] = mapped_column(DateTime)
+
+
+class CalendarEvent(Base):
+    __tablename__ = "calendar_events"
+    __table_args__ = (UniqueConstraint("event_date", "event_type", "symbol"),)
+    id: Mapped[int] = mapped_column(primary_key=True)
+    event_date: Mapped[date] = mapped_column(Date, nullable=False)
+    event_type: Mapped[str] = mapped_column(String(20), nullable=False)
+    symbol: Mapped[str] = mapped_column(String(12), nullable=False)
+    name: Mapped[str] = mapped_column(String(40), nullable=False)
+    kind: Mapped[Optional[str]] = mapped_column(String(10))
+    cash: Mapped[Optional[float]] = mapped_column(Float)
+    stock: Mapped[Optional[float]] = mapped_column(Float)
+    pay_date: Mapped[Optional[date]] = mapped_column(Date)
+    fetched_at: Mapped[datetime] = mapped_column(DateTime, default=datetime.utcnow)
