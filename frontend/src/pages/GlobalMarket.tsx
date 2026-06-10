@@ -29,17 +29,16 @@ function MarketCardItem({ card, fxStale = false, adrPremium5ma }: CardProps) {
       <div className="text-lg font-bold text-white">
         {card.price !== null ? fmt(card.price) : '--'}
       </div>
-      <div className={`text-sm font-medium ${getChangeColor(card.change_pct)}`}>
-        {fmtPct(card.change_pct)}
-      </div>
-      {card.change_5d != null && (
-        <div className="flex items-center gap-1 mt-0.5">
-          <span className="text-[11px] text-gray-500">5日</span>
-          <span className={`text-[11px] font-medium ${getChangeColor(card.change_5d)}`}>
-            {fmtPct(card.change_5d)}
+      <div className="flex items-center gap-1">
+        <span className={`text-sm font-medium ${getChangeColor(card.change_pct)}`}>
+          {fmtPct(card.change_pct)}
+        </span>
+        {card.change_5d != null && (
+          <span className="text-[11px] text-gray-500 ml-auto">
+            5日 <span className={`font-medium ${getChangeColor(card.change_5d)}`}>{fmtPct(card.change_5d)}</span>
           </span>
-        </div>
-      )}
+        )}
+      </div>
       {card.adr_premium != null && (
         <div className="flex items-center gap-1 mt-1 flex-wrap">
           <span className="text-xs text-gray-400">ADR 溢價</span>
@@ -56,6 +55,16 @@ function MarketCardItem({ card, fxStale = false, adrPremium5ma }: CardProps) {
           )}
         </div>
       )}
+    </div>
+  );
+}
+
+function LoadingCard() {
+  return (
+    <div className="bg-[#1e1e36] border border-[#2a2a4a] rounded-xl p-4 flex flex-col gap-2 animate-pulse">
+      <div className="h-3 bg-[#2a2a4a] rounded w-16" />
+      <div className="h-7 bg-[#2a2a4a] rounded w-24" />
+      <div className="h-4 bg-[#2a2a4a] rounded w-14" />
     </div>
   );
 }
@@ -88,6 +97,8 @@ export function GlobalMarket() {
               <span className="text-gray-400">⟳ 更新中...</span>
             ) : data?.snapshot_mode ? (
               <span className="text-blue-400 text-xs">📸 快照模式・昨收盤</span>
+            ) : data && !data.indices.length ? (
+              <span className="text-yellow-500 text-xs">⏳ 資料建立中，{fmtCountdown(countdown)} 後重試</span>
             ) : (
               <button
                 onClick={refresh}
@@ -114,11 +125,11 @@ export function GlobalMarket() {
       <div className="mb-3">
         <div className="text-xs text-gray-500 mb-2 uppercase tracking-wide">美股三大指數</div>
         <div className="grid grid-cols-3 gap-3">
-          {data
+          {data?.indices.length
             ? data.indices.map(c => (
                 <MarketCardItem key={c.symbol} card={c} />
               ))
-            : [0, 1, 2].map(i => <SkeletonCard key={i} />)
+            : [0, 1, 2].map(i => <LoadingCard key={i} />)
           }
         </div>
       </div>
@@ -127,7 +138,7 @@ export function GlobalMarket() {
       <div className="mb-3">
         <div className="text-xs text-gray-500 mb-2 uppercase tracking-wide">半導體觀測</div>
         <div className="grid grid-cols-2 md:grid-cols-4 gap-3">
-          {data
+          {data?.semis.length
             ? data.semis.map(c => (
                 <MarketCardItem
                   key={c.symbol}
@@ -136,7 +147,7 @@ export function GlobalMarket() {
                   adrPremium5ma={c.symbol === 'TSM' ? data.adr_premium_5ma : undefined}
                 />
               ))
-            : [0, 1, 2, 3].map(i => <SkeletonCard key={i} />)
+            : [0, 1, 2, 3].map(i => <LoadingCard key={i} />)
           }
         </div>
       </div>

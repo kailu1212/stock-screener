@@ -2,6 +2,7 @@ from datetime import datetime, timezone, timedelta, date
 from fastapi import APIRouter
 import logging
 import os
+import threading
 import time
 import requests
 import urllib3
@@ -29,13 +30,20 @@ SEMI_DEFS = [
     ("TSM",  "TSM ADR",    True),
     ("QCOM", "高通",       False),
 ]
-_ALL_SYMBOLS = {s for s, *_ in INDEX_DEFS + SEMI_DEFS}
+
+# 有序 list，確保每次迭代順序固定（避免 set 隨機順序造成不同 symbol 被 rate-limit 截斷）
+_SYMBOLS_ORDERED: list[str] = [s for s, *_ in INDEX_DEFS + SEMI_DEFS]
+
+# Polygon 免費方案 5 calls/min（rolling window）
+# 13s 間隔可確保任意 60s 視窗內不超過 5 次（60/13 ≈ 4.6）
+_POLYGON_INTERVAL = 13.0
 
 # ── FX cache ──────────────────────────────────────────────────────────
 _fx_cache: dict = {"rate": None, "date": None}
 
 # ── Live cache（盤中：5 分鐘 TTL）────────────────────────────────────
 _live_cache: dict = {"data": None, "ts": 0.0}
+_live_cache_refreshing = False
 LIVE_CACHE_TTL = 300  # seconds
 
 # ── Snapshot cache（盤後：手動更新，重啟後首次請求自動重建）──────────
@@ -144,20 +152,21 @@ def _get_tsm_twd_prices(n: int = 6) -> list[float]:
 
 
 def _build_live_data(snapshot_mode: bool = False) -> dict:
-    """呼叫 Polygon.io 組裝完整 snapshot dict。"""
+    """呼叫 Polygon.io 組裝完整 snapshot dict。
+    每次 fetch 間隔 _POLYGON_INTERVAL 秒，確保不超過免費方案 5 calls/min 限制。
+    """
     fx, fx_stale = _get_fx()
 
     # 日期範圍：往前 14 個日曆天，足以涵蓋 6 個交易日（含假日緩衝）
     to_date   = str(date.today() - timedelta(days=1))
     from_date = str(date.today() - timedelta(days=14))
 
-    # 每個 symbol 各打一次 range API，拿 6 筆 bars
-    # 100ms 間隔避免免費方案速率限制（5 calls/min）
-    import time as _time
     symbol_bars: dict[str, list[dict]] = {}
-    for sym in _ALL_SYMBOLS:
+    for i, sym in enumerate(_SYMBOLS_ORDERED):
+        if i > 0:
+            time.sleep(_POLYGON_INTERVAL)
         symbol_bars[sym] = _fetch_symbol_bars(sym, from_date, to_date, limit=6)
-        _time.sleep(0.1)
+        _logger.info("fetched %s (%d/%d)", sym, i + 1, len(_SYMBOLS_ORDERED))
 
     def get_bar(sym: str, idx: int) -> dict:
         bars = symbol_bars.get(sym, [])
@@ -214,6 +223,37 @@ def _build_live_data(snapshot_mode: bool = False) -> dict:
     }
 
 
+def _empty_snapshot(snapshot_mode: bool = False) -> dict:
+    """Cache 尚未就緒時回傳的空結構（讓前端顯示 loading 骨架）。"""
+    return {
+        "fx_usdtwd": None,
+        "fx_updated_at": None,
+        "fx_stale": True,
+        "snapshot_mode": snapshot_mode,
+        "indices": [],
+        "semis": [],
+        "adr_premium_5ma": None,
+        "commodities": [],
+    }
+
+
+def _refresh_live_in_background() -> None:
+    """背景執行緒：重建 live cache，不阻塞 HTTP 請求。"""
+    global _live_cache, _live_cache_refreshing
+    try:
+        data = _build_live_data()
+        if data["indices"] and any(c["price"] is not None for c in data["indices"]):
+            _live_cache["data"] = data
+            _live_cache["ts"] = time.time()
+            _logger.info("live cache refreshed successfully")
+        else:
+            _logger.warning("live cache refresh got no valid index prices, keeping stale cache")
+    except Exception as e:
+        _logger.error("live cache background refresh failed: %s", e)
+    finally:
+        _live_cache_refreshing = False
+
+
 def capture_snapshot() -> None:
     """排程 21:30 呼叫：抓取收盤資料存入 _snapshot_cache。"""
     global _snapshot_cache
@@ -222,27 +262,33 @@ def capture_snapshot() -> None:
 
 def get_snapshot() -> dict:
     """Endpoint 邏輯入口（可被 test mock）。"""
-    global _snapshot_cache, _live_cache
+    global _snapshot_cache, _live_cache, _live_cache_refreshing
+
     if _is_snapshot_mode():
         if _snapshot_cache is not None:
             return _snapshot_cache
+        # 快照 cache 冷啟動：同步建立一次（僅發生在重啟後首次盤後請求）
         data = _build_live_data(snapshot_mode=True)
         _snapshot_cache = data
         return data
 
-    # 盤中：TTL cache，過期才打 Polygon
+    # ── 盤中模式：stale-while-revalidate ──────────────────────────────
     now = time.time()
-    if _live_cache["data"] is not None and (now - _live_cache["ts"]) < LIVE_CACHE_TTL:
-        return _live_cache["data"]
+    cache_data = _live_cache["data"]
+    cache_age  = now - _live_cache["ts"]
 
-    data = _build_live_data()
-    if data["indices"] and any(c["price"] is not None for c in data["indices"]):
-        _live_cache["data"] = data
-        _live_cache["ts"] = now
-    elif _live_cache["data"] is not None:
-        # Polygon 失敗時 fallback 吐舊快取
-        return _live_cache["data"]
-    return data
+    if cache_data is not None and cache_age < LIVE_CACHE_TTL:
+        # 快取新鮮，直接回傳
+        return cache_data
+
+    # 快取過期或為空：觸發背景更新（若尚未在更新中）
+    if not _live_cache_refreshing:
+        _live_cache_refreshing = True
+        threading.Thread(target=_refresh_live_in_background, daemon=True).start()
+        _logger.info("triggered background live cache refresh")
+
+    # 有舊快取就先吐舊的；完全冷啟動就回傳空結構讓前端顯示 loading
+    return cache_data if cache_data is not None else _empty_snapshot()
 
 
 @router.get("/snapshot")

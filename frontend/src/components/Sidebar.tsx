@@ -46,8 +46,8 @@ export function Sidebar() {
       <NavLink to="/flow" className={linkClass}>💰 資金流向</NavLink>
       <NavLink to="/sectors" className={linkClass}>🔥 強勢族群</NavLink>
       <NavLink to="/watchlist" className={linkClass}>⭐ 觀察清單</NavLink>
-      <NavLink to="/calendar" className={linkClass}>📅 台股行事歷</NavLink>
       <NavLink to="/global" className={linkClass}>🌐 全球觀測</NavLink>
+      <NavLink to="/calendar" className={linkClass}>📅 台股行事歷</NavLink>
       <div className="mt-auto pt-4 border-t border-[#2a2a4a] flex flex-col gap-2">
         <button
           onClick={handleSync}
