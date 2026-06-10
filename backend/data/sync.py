@@ -300,6 +300,24 @@ MAJOR_SYMBOLS = [
 ]
 
 
+_SECTOR_NORMALIZE = {
+    "半導體業": "半導體",
+    "其他電子業": "其他電子",
+    "電子零組件業": "電子零組件",
+    "電腦及週邊設備業": "電腦週邊",
+    "通信網路業": "通信網路",
+    "資訊服務業": "資訊服務",
+    "生技醫療業": "生技醫療",
+    "建材營造業": "建材營造",
+    "金融保險業": "金融保險",
+    "電子通路業": "電子通路",
+    "文化創意業": "文化創意",
+    "油電燃氣業": "油電燃氣",
+    "農業科技業": "農業科技",
+    "其他業": "其他",
+}
+
+
 def sync_sector(db: Session) -> int:
     """從 TWSE t187ap03_L + TPEx 取得上市+上櫃產業別，更新 stocks.industry。"""
     started = datetime.utcnow()
@@ -307,6 +325,7 @@ def sync_sector(db: Session) -> int:
         sector_map = {**fetch_sector_map(), **fetch_otc_sector_map()}
         count = 0
         for symbol, sector in sector_map.items():
+            sector = _SECTOR_NORMALIZE.get(sector, sector)
             updated = db.query(Stock).filter_by(symbol=symbol).update({"industry": sector})
             count += updated
         db.commit()

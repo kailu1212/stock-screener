@@ -13,6 +13,7 @@ const SECTORS = [
   "數位雲端", "資訊服務", "電子商務",
   "金融保險", "生技醫療", "航運業", "電機機械", "鋼鐵工業",
   "建材營造", "食品工業", "觀光餐旅", "化學工業", "塑膠工業",
+  "居家生活", "綠能環保", "運動休閒",
 ];
 
 const MARKETS = [
@@ -392,10 +393,10 @@ export function FilterPanel({ onSubmit, loading, initialParams }: Props) {
             {(params.revenue_yoy_12m_high || params.min_revenue_yoy_3m_avg > 0) && (
               <div className="flex gap-1.5 flex-wrap">
                 {params.revenue_yoy_12m_high && (
-                  <span className="px-2 py-0.5 bg-amber-500/15 text-amber-400 text-xs rounded-full border border-amber-500/25">🔒 YoY 創12月新高</span>
+                  <span className="px-2 py-0.5 bg-amber-500/15 text-amber-400 text-xs rounded-full border border-amber-500/25">YoY 創12月新高</span>
                 )}
                 {params.min_revenue_yoy_3m_avg > 0 && (
-                  <span className="px-2 py-0.5 bg-amber-500/15 text-amber-400 text-xs rounded-full border border-amber-500/25">🔒 近3月YoY均值 ≥ {params.min_revenue_yoy_3m_avg}%</span>
+                  <span className="px-2 py-0.5 bg-amber-500/15 text-amber-400 text-xs rounded-full border border-amber-500/25">近3月YoY均值 ≥ {params.min_revenue_yoy_3m_avg}%</span>
                 )}
               </div>
             )}
@@ -420,7 +421,7 @@ export function FilterPanel({ onSubmit, loading, initialParams }: Props) {
             </div>
             {params.institutional_signal_any && (
               <div className="flex gap-1.5 flex-wrap">
-                <span className="px-2 py-0.5 bg-amber-500/15 text-amber-400 text-xs rounded-full border border-amber-500/25">🔒 法人首買：投信今轉買 OR 外資買超 ≥ 近20日均值 2倍</span>
+                <span className="px-2 py-0.5 bg-amber-500/15 text-amber-400 text-xs rounded-full border border-amber-500/25">法人首買：投信今轉買 OR 外資買超 ≥ 近20日均值 2倍</span>
               </div>
             )}
           </div>
