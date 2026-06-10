@@ -171,7 +171,7 @@ def _build_live_data(snapshot_mode: bool = False) -> dict:
         card = make_card(symbol, name)
         adr_premium = None
         if is_tsm and card["price"] and fx and tsm_twd:
-            adr_premium = round((card["price"] * fx / (tsm_twd * 10) - 1) * 100, 2)
+            adr_premium = round((card["price"] * fx / (tsm_twd * 5) - 1) * 100, 2)
         card["adr_premium"] = adr_premium
         semis.append(card)
 
