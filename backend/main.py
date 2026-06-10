@@ -4,6 +4,8 @@ from fastapi.middleware.cors import CORSMiddleware
 from backend.database import init_db, get_db
 from backend.routers import stocks, screener, watchlist, chips as chips_router
 from backend.routers import sync as sync_router
+from backend.routers import calendar as calendar_router
+from backend.routers import global_market as global_market_router
 from backend.scheduler import start_scheduler, stop_scheduler, check_and_catchup
 
 app = FastAPI(title="台股選股工具 API", version="1.0.0")
@@ -21,6 +23,8 @@ app.include_router(screener.router)
 app.include_router(watchlist.router)
 app.include_router(sync_router.router)
 app.include_router(chips_router.router)
+app.include_router(calendar_router.router)
+app.include_router(global_market_router.router)
 
 def _migrate_watchlist_owner():
     from backend.database import engine
@@ -46,10 +50,20 @@ def _migrate_watchlist_owner():
             conn.execute(text("ALTER TABLE watchlist_new RENAME TO watchlist"))
             conn.commit()
 
+def _migrate_calendar_kind():
+    from backend.database import engine
+    from sqlalchemy import text, inspect
+    with engine.connect() as conn:
+        cols = [c['name'] for c in inspect(engine).get_columns('calendar_events')] if 'calendar_events' in inspect(engine).get_table_names() else []
+        if cols and 'kind' not in cols:
+            conn.execute(text("ALTER TABLE calendar_events ADD COLUMN kind VARCHAR(10)"))
+            conn.commit()
+
 @app.on_event("startup")
 def startup_event():
     init_db()
     _migrate_watchlist_owner()
+    _migrate_calendar_kind()
     if os.getenv("TESTING") != "1":
         start_scheduler()
         check_and_catchup()

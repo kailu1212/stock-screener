@@ -3,12 +3,14 @@ from datetime import date, datetime
 from apscheduler.schedulers.background import BackgroundScheduler
 from apscheduler.triggers.cron import CronTrigger
 from backend.database import SessionLocal, engine
+from backend.routers.global_market import refresh_fx, capture_snapshot
 from backend.data.sync import (
     sync_stock_list, sync_sector, sync_prices, sync_chips, sync_margin, sync_pe,
     sync_prices_history, sync_fundamentals,
     sync_revenue_monthly, sync_quarterly_financials,
     sync_fundamentals_all, needs_gross_margin_backfill,
     sync_otc_revenue_monthly, needs_otc_revenue_backfill,
+    sync_calendar,
 )
 
 _scheduler = BackgroundScheduler(timezone="Asia/Taipei")
@@ -51,6 +53,19 @@ def _run_catchup():
         db.close()
 
 
+def _calendar_needs_sync() -> bool:
+    """距上次 calendar 同步超過 1 天就補跑。"""
+    from sqlalchemy import text as sa_text
+    with engine.connect() as conn:
+        val = conn.execute(sa_text(
+            "SELECT MAX(finished_at) FROM sync_logs WHERE sync_type='calendar' AND status='success'"
+        )).scalar()
+    if not val:
+        return True
+    last = datetime.fromisoformat(str(val)[:19])
+    return (datetime.utcnow() - last).total_seconds() > 86400
+
+
 def check_and_catchup():
     """啟動時呼叫：若資料落後 > 1 個交易日，在背景補齊。"""
     today = date.today()
@@ -59,6 +74,8 @@ def check_and_catchup():
     latest = _latest_price_date()
     if latest is None or _missing_days(latest) >= 1:
         threading.Thread(target=_run_catchup, daemon=True).start()
+    if _calendar_needs_sync():
+        threading.Thread(target=_run_sync_calendar, daemon=True).start()
 
 def _run_daily():
     """每個交易日收盤後：股價 → 三大法人 → PE/殖利率/PB → 月營收YoY → 季報"""
@@ -79,6 +96,14 @@ def _run_fundamentals():
     db = SessionLocal()
     try:
         sync_fundamentals(db)
+    finally:
+        db.close()
+
+
+def _run_sync_calendar():
+    db = SessionLocal()
+    try:
+        sync_calendar(db)
     finally:
         db.close()
 
@@ -113,6 +138,68 @@ def _run_otc_revenue_backfill():
         db.close()
 
 
+_DAILY_THRESHOLDS = {
+    "stock_prices": 1500,
+    "chips": 1500,
+}
+
+def _check_today_data() -> dict:
+    """回傳今日各表的資料筆數。"""
+    from sqlalchemy import text as sa_text
+    today = str(date.today())
+    result = {}
+    with engine.connect() as conn:
+        result["stock_prices"] = conn.execute(
+            sa_text("SELECT COUNT(*) FROM stock_prices WHERE date=:d"), {"d": today}
+        ).scalar() or 0
+        result["chips"] = conn.execute(
+            sa_text("SELECT COUNT(*) FROM chips WHERE date=:d"), {"d": today}
+        ).scalar() or 0
+        result["pe"] = conn.execute(
+            sa_text("SELECT COUNT(*) FROM sync_logs WHERE sync_type='pe' AND status='success' AND finished_at>=:d"),
+            {"d": today},
+        ).scalar() or 0
+        result["margin"] = conn.execute(
+            sa_text("SELECT COUNT(*) FROM sync_logs WHERE sync_type='margin' AND status='success' AND finished_at>=:d"),
+            {"d": today},
+        ).scalar() or 0
+    return result
+
+
+def _run_watchdog():
+    """16:30 / 17:00 看門狗：驗證今日資料完整性，不足則自動補跑 daily sync。"""
+    if not _is_trading_day(date.today()):
+        return
+    from sqlalchemy import text as sa_text
+    from datetime import datetime as dt
+
+    counts = _check_today_data()
+    missing = [k for k, threshold in _DAILY_THRESHOLDS.items() if counts.get(k, 0) < threshold]
+    ok = len(missing) == 0
+
+    # 寫入 watchdog log
+    db = SessionLocal()
+    try:
+        started = dt.utcnow()
+        detail = " | ".join(f"{k}={counts.get(k,0)}" for k in ["stock_prices", "chips", "pe", "margin"])
+        from backend.models import SyncLog
+        log = SyncLog(
+            sync_type="watchdog",
+            status="ok" if ok else "triggered",
+            records=counts.get("stock_prices", 0),
+            error_msg=None if ok else f"不足欄位: {missing} | {detail}",
+            started_at=started,
+            finished_at=dt.utcnow(),
+        )
+        db.add(log)
+        db.commit()
+    finally:
+        db.close()
+
+    if not ok:
+        _run_daily()
+
+
 def _ensure_gross_margin_job():
     """每季財報後確保補齊 job 存在（若已補完會被移除，這裡重新加回來）。"""
     db = SessionLocal()
@@ -144,6 +231,30 @@ def start_scheduler():
         misfire_grace_time=3600,  # 錯過1小時內仍補跑
         coalesce=True,
     )
+    # 16:30 看門狗：驗證今日資料，不足自動補跑
+    _scheduler.add_job(
+        _run_watchdog,
+        CronTrigger(hour=16, minute=30, day_of_week="mon-fri"),
+        id="watchdog_1630",
+        misfire_grace_time=1800,
+        coalesce=True,
+    )
+    # 17:00 第二次驗證（確保 16:30 補跑有成功）
+    _scheduler.add_job(
+        _run_watchdog,
+        CronTrigger(hour=17, minute=0, day_of_week="mon-fri"),
+        id="watchdog_1700",
+        misfire_grace_time=1800,
+        coalesce=True,
+    )
+    # 每週一 08:00 更新除權息行事歷（啟動時若超過 1 天未更新也會自動補跑）
+    _scheduler.add_job(
+        _run_sync_calendar,
+        CronTrigger(day_of_week="mon", hour=8, minute=0),
+        id="calendar_weekly",
+        misfire_grace_time=86400,
+        coalesce=True,
+    )
     # 每月 10 日 08:00 抓月營收 YoY
     _scheduler.add_job(_run_fundamentals, CronTrigger(day=10, hour=8, minute=0), id="revenue")
     # 季報（1/3/5/8 月 15 日）抓毛利率、EPS
@@ -158,6 +269,22 @@ def start_scheduler():
         CronTrigger(month="1,3,5,8", day=16, hour=8, minute=0),
         id="gross_margin_quarterly_trigger",
         misfire_grace_time=86400,
+    )
+    # 每日 08:00 更新 USD/TWD 匯率 cache
+    _scheduler.add_job(
+        refresh_fx,
+        CronTrigger(hour=8, minute=0),
+        id="fx_refresh",
+        misfire_grace_time=3600,
+        coalesce=True,
+    )
+    # 每個交易日 21:30 抓美股收盤快照（美股即將開盤前最後一筆收盤價）
+    _scheduler.add_job(
+        capture_snapshot,
+        CronTrigger(hour=21, minute=30, day_of_week="mon-fri"),
+        id="global_snapshot_capture",
+        misfire_grace_time=1800,
+        coalesce=True,
     )
     db = SessionLocal()
     try:
