@@ -18,8 +18,12 @@ function fmtDate(iso: string) {
   return iso.replace(/-/g, '/');
 }
 
+function getTaiwanToday() {
+  return new Date().toLocaleString('sv', { timeZone: 'Asia/Taipei' }).slice(0, 10);
+}
+
 function isToday(iso: string) {
-  return iso === new Date().toISOString().slice(0, 10);
+  return iso === getTaiwanToday();
 }
 
 function addDays(d: Date, n: number) {
@@ -33,7 +37,7 @@ function toISO(d: Date) {
 }
 
 const RANGE_OPTIONS = [
-  { label: '近 7 日', days: 7 },
+  { label: '近 7 日', days: 11 },
   { label: '近 30 日', days: 30 },
   { label: '近 60 日', days: 60 },
 ];
@@ -91,10 +95,12 @@ function DateSection({ dateStr, rows, open, onToggle }: { dateStr: string; rows:
       >
         <span className="text-sm font-bold text-white">{fmtDateHeader(dateStr)}</span>
         {isToday(dateStr) && (
-          <span className="px-1.5 py-0.5 text-[11px] bg-[#7c83fd] text-white rounded">今天</span>
+          <span className="px-1.5 py-0.5 text-[11px] bg-[#7c83fd] text-white rounded flex-shrink-0">今天</span>
         )}
-        <span className="text-xs text-gray-500">{rows.length} 檔</span>
-        <span className="ml-auto text-gray-500 text-xs">{open ? '▲' : '▼'}</span>
+        <span className="ml-auto flex items-center gap-2 flex-shrink-0">
+          <span className="text-xs text-gray-500">{rows.length} 檔</span>
+          <span className="text-gray-500 text-xs">{open ? '▲' : '▼'}</span>
+        </span>
       </button>
 
       {open && (
@@ -144,8 +150,9 @@ export function CalendarPage() {
   const load = useCallback(async (days: number) => {
     setLoading(true);
     try {
-      const today = new Date();
-      const data = await calendarApi.events(toISO(today), toISO(addDays(today, days)), 'dividend');
+      const todayStr = getTaiwanToday();
+      const endDate = new Date(todayStr + 'T00:00:00');
+      const data = await calendarApi.events(todayStr, toISO(addDays(endDate, days)), 'dividend');
       setEvents(data);
     } catch {
       setEvents([]);
