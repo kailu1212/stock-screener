@@ -22,8 +22,8 @@
 | 族群分類 | TWSE ISIN 公開資料（免費） |
 | 毛利率歷史 | FinMind API（需 token） |
 | 歷史 K 線（MA/KD/RSI） | FinMind API（需 token） |
-| 美股指數 / 大宗商品 / 匯率 | Yahoo Finance 直連（免費） |
-| 美股行情（備援） | Polygon.io API（需 token，免費方案可用） |
+| 美股指數 / 半導體 ETF 報價 | Polygon.io API（需 token，免費方案可用） |
+| USD/TWD 匯率 | 台灣銀行牌告匯率（免費） |
 | 股息行事曆 | TWSE 公開資料（免費） |
 
 ## 快速開始
