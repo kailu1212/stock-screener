@@ -4,10 +4,11 @@
 
 ## 功能
 
-- **全市場掃描**：三步驟過濾（基本面品質 → 法人籌碼 → 技術位置）
-- **快速策略**：存股、成長股、蓄勢待漲等預設條件一鍵套用
+- **全市場掃描**：三步驟過濾（基本面品質 → 法人籌碼 → 技術位置），支援快速策略（存股、成長股、營收黑馬、蓄勢待漲）
+- **全球市場**：美股指數 / 費城半導體 / 大宗商品即時報價、USD/TWD 匯率、ADR 溢價
 - **強勢族群**：RS 相對強度 / 廣度 / 連續買超 / 共識度四維度評分
 - **資金流向**：近 5 日 / 近 20 日族群外資、投信買賣超熱圖
+- **股息行事曆**：未來 30 日除權息行事曆，顯示現金股利 / 股票股利 / 發放日
 - **觀察清單**：加入追蹤、批次刪除、族群標籤
 - **個股詳情**：K 線圖（MA5/20/60）、KD、RSI、MACD、公司基本資料
 - **手機支援**：RWD 響應式介面，底部導覽列，篩選面板可收合
@@ -21,6 +22,9 @@
 | 族群分類 | TWSE ISIN 公開資料（免費） |
 | 毛利率歷史 | FinMind API（需 token） |
 | 歷史 K 線（MA/KD/RSI） | FinMind API（需 token） |
+| 美股指數 / 大宗商品 / 匯率 | Yahoo Finance 直連（免費） |
+| 美股行情（備援） | Polygon.io API（需 token，免費方案可用） |
+| 股息行事曆 | TWSE 公開資料（免費） |
 
 ## 快速開始
 
@@ -38,7 +42,10 @@ cp .env.example .env
 `.env` 內容：
 ```
 FINMIND_TOKEN=your_token_here
+POLYGON_API_KEY=your_polygon_key_here   # 選填，全球市場備援來源
 ```
+
+> Polygon.io 免費方案每分鐘 5 次，已足夠做備援；不填則只用 Yahoo Finance。
 
 ### 3. 啟動服務
 
@@ -62,6 +69,8 @@ docker compose up -d
 
 之後每日收盤後（13:35 TST）系統會自動同步當日資料。
 
+股息行事曆的資料在服務首次啟動時自動從 TWSE 抓取，無需手動操作。
+
 ## 技術架構
 
 ```
@@ -71,10 +80,10 @@ docker compose up -d
             ├─ /api/* → backend :8000（FastAPI）
             └─ /*     → frontend :5173（Vite + React）
 
-frontend/          React + TypeScript + TailwindCSS + Vite
+frontend/          React + TypeScript + TailwindCSS + Vite 8
 backend/
-  routers/         FastAPI endpoints
-  data/            TWSE / TPEx / FinMind 資料抓取
+  routers/         FastAPI endpoints（screener / stocks / chips / global / calendar / sync）
+  data/            TWSE / TPEx / FinMind / Yahoo Finance 資料抓取
   indicators/      技術指標計算（MA、KD、RSI、MACD）
   screener/        三步驟選股 pipeline + 評分系統
 nginx/
