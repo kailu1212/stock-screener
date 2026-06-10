@@ -12,6 +12,17 @@ import pytest
 from unittest.mock import patch
 
 
+@pytest.fixture(autouse=True)
+def reset_global_market_state():
+    """每個測試前後重置 global_market 的 module-level cache 狀態。"""
+    import backend.routers.global_market as gm
+    original_fx = dict(gm._fx_cache)
+    original_snapshot = gm._snapshot_cache
+    yield
+    gm._fx_cache.update(original_fx)
+    gm._snapshot_cache = original_snapshot
+
+
 def test_snapshot_endpoint_returns_structure(client):
     """endpoint 回傳正確的頂層欄位結構。"""
     mock_data = {
@@ -65,24 +76,27 @@ def test_snapshot_mode_detection():
     t_closing = datetime(2026, 6, 11, 4, 30, tzinfo=TZ_TAIPEI)
     assert _is_snapshot_mode(t_closing) is False
 
+    # 21:29 台灣時間 → 仍是 snapshot
+    t_boundary_before = datetime(2026, 6, 10, 21, 29, tzinfo=TZ_TAIPEI)
+    assert _is_snapshot_mode(t_boundary_before) is True
+
+    # 21:30 台灣時間 → 切換為 live
+    t_boundary_open = datetime(2026, 6, 10, 21, 30, tzinfo=TZ_TAIPEI)
+    assert _is_snapshot_mode(t_boundary_open) is False
+
 
 def test_fx_stale_flag_on_failure(client):
     """yfinance FX 失敗時，API 仍回 200 且 fx_stale=True。"""
     import backend.routers.global_market as gm
-    original_rate = gm._fx_cache["rate"]
-    original_date = gm._fx_cache["date"]
     # 預設 cache 有舊值
     gm._fx_cache["rate"] = 31.5
     gm._fx_cache["date"] = "2026-01-01"
 
     with patch("backend.routers.global_market._fetch_fx_rate", return_value=None):
-        with patch("backend.routers.global_market._fetch_ticker_data", return_value=(None, None)):
-            response = client.get("/global/snapshot")
+        with patch("backend.routers.global_market._is_snapshot_mode", return_value=True):
+            with patch("backend.routers.global_market._fetch_ticker_data", return_value=(None, None)):
+                response = client.get("/global/snapshot")
     assert response.status_code == 200
     body = response.json()
     assert body["fx_stale"] is True
     assert body["fx_usdtwd"] == 31.5  # 沿用舊值
-
-    # 還原
-    gm._fx_cache["rate"] = original_rate
-    gm._fx_cache["date"] = original_date

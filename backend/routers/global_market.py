@@ -1,6 +1,9 @@
 from datetime import datetime, timezone, timedelta, date
 from fastapi import APIRouter
+import logging
 import yfinance as yf
+
+_logger = logging.getLogger(__name__)
 
 router = APIRouter(prefix="/global", tags=["global"])
 
@@ -33,8 +36,8 @@ def _fetch_fx_rate() -> float | None:
         rate = getattr(info, "last_price", None)
         if rate and rate > 20:  # 合理性檢查
             return float(rate)
-    except Exception:
-        pass
+    except Exception as e:
+        _logger.warning("_fetch_fx_rate failed: %s", e)
     return None
 
 
@@ -79,11 +82,12 @@ def _fetch_ticker_data(symbol: str) -> tuple[float | None, float | None]:
             return None, None
         change_pct = round((float(price) - float(prev)) / float(prev) * 100, 2)
         return round(float(price), 2), change_pct
-    except Exception:
+    except Exception as e:
+        _logger.debug("_fetch_ticker_data(%s) failed: %s", symbol, e)
         return None, None
 
 
-def _build_live_data() -> dict:
+def _build_live_data(snapshot_mode: bool = False) -> dict:
     """呼叫 yfinance 組裝完整 snapshot dict。"""
     fx, fx_stale = _get_fx()
 
@@ -123,7 +127,7 @@ def _build_live_data() -> dict:
         "fx_usdtwd": round(fx, 4) if fx else None,
         "fx_updated_at": _fx_cache.get("date"),
         "fx_stale": fx_stale,
-        "snapshot_mode": False,
+        "snapshot_mode": snapshot_mode,
         "indices": indices,
         "semis": semis,
         "commodities": [],
@@ -133,8 +137,7 @@ def _build_live_data() -> dict:
 def capture_snapshot() -> None:
     """排程 21:30 呼叫：抓取收盤資料存入 _snapshot_cache。"""
     global _snapshot_cache
-    data = _build_live_data()
-    data["snapshot_mode"] = True
+    data = _build_live_data(snapshot_mode=True)
     _snapshot_cache = data
 
 
@@ -145,8 +148,7 @@ def get_snapshot() -> dict:
         if _snapshot_cache is not None:
             return _snapshot_cache
         # 首次啟動尚無 cache：即時抓一次並存起來
-        data = _build_live_data()
-        data["snapshot_mode"] = True
+        data = _build_live_data(snapshot_mode=True)
         _snapshot_cache = data
         return data
     # 美股盤中：即時抓取
