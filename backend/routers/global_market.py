@@ -2,6 +2,7 @@ from datetime import datetime, timezone, timedelta, date
 from fastapi import APIRouter
 import logging
 import os
+import time
 import requests
 import urllib3
 from bs4 import BeautifulSoup
@@ -33,7 +34,11 @@ _ALL_SYMBOLS = {s for s, *_ in INDEX_DEFS + SEMI_DEFS}
 # ── FX cache ──────────────────────────────────────────────────────────
 _fx_cache: dict = {"rate": None, "date": None}
 
-# ── Snapshot cache ────────────────────────────────────────────────────
+# ── Live cache（盤中：5 分鐘 TTL）────────────────────────────────────
+_live_cache: dict = {"data": None, "ts": 0.0}
+LIVE_CACHE_TTL = 300  # seconds
+
+# ── Snapshot cache（盤後：手動更新，重啟後首次請求自動重建）──────────
 _snapshot_cache: dict | None = None
 
 
@@ -194,14 +199,27 @@ def capture_snapshot() -> None:
 
 def get_snapshot() -> dict:
     """Endpoint 邏輯入口（可被 test mock）。"""
-    global _snapshot_cache
+    global _snapshot_cache, _live_cache
     if _is_snapshot_mode():
         if _snapshot_cache is not None:
             return _snapshot_cache
         data = _build_live_data(snapshot_mode=True)
         _snapshot_cache = data
         return data
-    return _build_live_data()
+
+    # 盤中：TTL cache，過期才打 Polygon
+    now = time.time()
+    if _live_cache["data"] is not None and (now - _live_cache["ts"]) < LIVE_CACHE_TTL:
+        return _live_cache["data"]
+
+    data = _build_live_data()
+    if data["indices"] and any(c["price"] is not None for c in data["indices"]):
+        _live_cache["data"] = data
+        _live_cache["ts"] = now
+    elif _live_cache["data"] is not None:
+        # Polygon 失敗時 fallback 吐舊快取
+        return _live_cache["data"]
+    return data
 
 
 @router.get("/snapshot")
