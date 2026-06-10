@@ -19,9 +19,10 @@ function fmtPct(n: number | null): string {
 interface CardProps {
   card: MarketCard;
   fxStale?: boolean;
+  adrPremium5ma?: number | null;
 }
 
-function MarketCardItem({ card, fxStale = false }: CardProps) {
+function MarketCardItem({ card, fxStale = false, adrPremium5ma }: CardProps) {
   return (
     <div className="bg-[#1e1e36] border border-[#2a2a4a] rounded-xl p-4 flex flex-col gap-1">
       <div className="text-xs text-gray-400">{card.name}</div>
@@ -31,18 +32,26 @@ function MarketCardItem({ card, fxStale = false }: CardProps) {
       <div className={`text-sm font-medium ${getChangeColor(card.change_pct)}`}>
         {fmtPct(card.change_pct)}
       </div>
-      {card.adr_premium != null && (
-        <div className="flex items-center gap-1 mt-1">
-          <span className="text-xs text-gray-400">ADR 溢價</span>
-          <span className={`text-xs font-semibold ${getChangeColor(card.adr_premium ?? null)}`}>
-            {card.adr_premium !== null ? fmtPct(card.adr_premium) : '--'}
+      {card.change_5d != null && (
+        <div className="flex items-center gap-1 mt-0.5">
+          <span className="text-[11px] text-gray-500">5日</span>
+          <span className={`text-[11px] font-medium ${getChangeColor(card.change_5d)}`}>
+            {fmtPct(card.change_5d)}
           </span>
-          {fxStale && card.adr_premium !== null && (
-            <span
-              className="text-yellow-400 cursor-help text-xs"
-              title="今日即時匯率取得失敗，暫時沿用昨日匯率計算，溢價可能略有偏差"
-            >
-              ⚠️
+        </div>
+      )}
+      {card.adr_premium != null && (
+        <div className="flex items-center gap-1 mt-1 flex-wrap">
+          <span className="text-xs text-gray-400">ADR 溢價</span>
+          <span className={`text-xs font-semibold ${getChangeColor(card.adr_premium)}`}>
+            {fmtPct(card.adr_premium)}
+          </span>
+          {fxStale && (
+            <span className="text-yellow-400 cursor-help text-xs" title="今日匯率取得失敗，沿用昨日">⚠️</span>
+          )}
+          {adrPremium5ma != null && (
+            <span className="text-[11px] text-gray-500 ml-auto">
+              5MA <span className={getChangeColor(adrPremium5ma)}>{fmtPct(adrPremium5ma)}</span>
             </span>
           )}
         </div>
@@ -73,19 +82,30 @@ export function GlobalMarket() {
       {/* Header */}
       <div className="flex items-center justify-between mb-6">
         <h1 className="text-xl font-bold text-white">🌐 全球觀測</h1>
-        <div className="flex items-center gap-2 text-sm">
-          {loading ? (
-            <span className="text-gray-400">⟳ 更新中...</span>
-          ) : data?.snapshot_mode ? (
-            <span className="text-blue-400 text-xs">📸 快照模式・昨收盤</span>
-          ) : (
-            <button
-              onClick={refresh}
-              className="flex items-center gap-1 text-gray-400 hover:text-white transition-colors"
-            >
-              <span>🔄</span>
-              <span className="text-xs">{fmtCountdown(countdown)} 後自動刷新</span>
-            </button>
+        <div className="flex flex-col items-end gap-1">
+          <div className="flex items-center gap-2 text-sm">
+            {loading ? (
+              <span className="text-gray-400">⟳ 更新中...</span>
+            ) : data?.snapshot_mode ? (
+              <span className="text-blue-400 text-xs">📸 快照模式・昨收盤</span>
+            ) : (
+              <button
+                onClick={refresh}
+                className="flex items-center gap-1 text-gray-400 hover:text-white transition-colors"
+              >
+                <span>🔄</span>
+                <span className="text-xs">{fmtCountdown(countdown)} 後自動刷新</span>
+              </button>
+            )}
+          </div>
+          {data?.fx_usdtwd != null && (
+            <div className="flex items-center gap-1">
+              <span className="text-xs text-gray-500">USD/TWD（台銀中間價）</span>
+              <span className="text-xs font-mono text-gray-300">{fmt(data.fx_usdtwd, 4)}</span>
+              {data.fx_stale && (
+                <span className="text-yellow-400 text-xs" title="今日匯率取得失敗，沿用昨日">⚠️</span>
+              )}
+            </div>
           )}
         </div>
       </div>
@@ -113,6 +133,7 @@ export function GlobalMarket() {
                   key={c.symbol}
                   card={c}
                   fxStale={data.fx_stale}
+                  adrPremium5ma={c.symbol === 'TSM' ? data.adr_premium_5ma : undefined}
                 />
               ))
             : [0, 1, 2, 3].map(i => <SkeletonCard key={i} />)

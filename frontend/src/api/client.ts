@@ -99,6 +99,7 @@ export interface MarketCard {
   name: string;
   price: number | null;
   change_pct: number | null;
+  change_5d?: number | null;
   adr_premium?: number | null;
 }
 
@@ -109,6 +110,7 @@ export interface GlobalSnapshot {
   snapshot_mode: boolean;
   indices: MarketCard[];
   semis: MarketCard[];
+  adr_premium_5ma: number | null;
   commodities: MarketCard[];
 }
 

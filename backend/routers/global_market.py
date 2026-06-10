@@ -127,50 +127,70 @@ def _get_fx() -> tuple[float | None, bool]:
     return None, True
 
 
-def _get_tsm_twd_price() -> float | None:
-    """從本地 DB 取台積電(2330)最新收盤價，避免額外 API 呼叫。"""
+def _get_tsm_twd_prices(n: int = 6) -> list[float]:
+    """從本地 DB 取台積電(2330)最近 n 日收盤價，最新在前。"""
     try:
         from backend.database import engine
         from sqlalchemy import text as sa_text
         with engine.connect() as conn:
-            row = conn.execute(
-                sa_text("SELECT close FROM stock_prices WHERE symbol='2330' ORDER BY date DESC LIMIT 1")
-            ).fetchone()
-            return float(row[0]) if row else None
+            rows = conn.execute(
+                sa_text("SELECT close FROM stock_prices WHERE symbol='2330' ORDER BY date DESC LIMIT :n"),
+                {"n": n}
+            ).fetchall()
+        return [float(r[0]) for r in rows]
     except Exception as e:
-        _logger.warning("_get_tsm_twd_price failed: %s", e)
-        return None
+        _logger.warning("_get_tsm_twd_prices failed: %s", e)
+        return []
 
 
 def _build_live_data(snapshot_mode: bool = False) -> dict:
     """呼叫 Polygon.io 組裝完整 snapshot dict。"""
     fx, fx_stale = _get_fx()
 
-    # 找最近 2 個有資料的交易日（最多試 4 個工作日，防美股假日）
-    candidate_dates = _last_weekdays(4)
+    # 收集最近 6 個有資料的交易日（多試幾天以防假日）
+    candidate_dates = _last_weekdays(10)
     trading_data: list[dict[str, dict]] = []
     for d in candidate_dates:
         bars = _fetch_grouped(d)
         if bars:
             trading_data.append(bars)
-        if len(trading_data) == 2:
+        if len(trading_data) == 6:
             break
 
-    latest = trading_data[0] if len(trading_data) > 0 else {}
-    prev   = trading_data[1] if len(trading_data) > 1 else {}
+    latest   = trading_data[0] if len(trading_data) > 0 else {}
+    prev     = trading_data[1] if len(trading_data) > 1 else {}
+    five_ago = trading_data[5] if len(trading_data) > 5 else {}
 
     def make_card(symbol: str, name: str) -> dict:
-        bar = latest.get(symbol, {})
+        bar      = latest.get(symbol, {})
         prev_bar = prev.get(symbol, {})
+        old_bar  = five_ago.get(symbol, {})
         price = round(float(bar["c"]), 2) if bar else None
         change_pct = None
         if bar and prev_bar and prev_bar.get("c", 0) > 0:
             change_pct = round((bar["c"] - prev_bar["c"]) / prev_bar["c"] * 100, 2)
-        return {"symbol": symbol, "name": name, "price": price, "change_pct": change_pct}
+        change_5d = None
+        if bar and old_bar and old_bar.get("c", 0) > 0:
+            change_5d = round((bar["c"] - old_bar["c"]) / old_bar["c"] * 100, 2)
+        return {"symbol": symbol, "name": name, "price": price, "change_pct": change_pct, "change_5d": change_5d}
 
     indices = [make_card(sym, name) for sym, name in INDEX_DEFS]
 
-    tsm_twd = _get_tsm_twd_price()
+    tsm_twd_prices = _get_tsm_twd_prices(6)
+    tsm_twd = tsm_twd_prices[0] if tsm_twd_prices else None
+
+    # TSM ADR 5MA：用最近 5 天的 ADR 價格 × 當日 TWD 價格計算溢價均值
+    adr_premium_5ma: float | None = None
+    if fx and len(tsm_twd_prices) >= 1:
+        premiums = []
+        for i in range(min(5, len(trading_data))):
+            tsm_bar = trading_data[i].get("TSM", {})
+            twd = tsm_twd_prices[i] if i < len(tsm_twd_prices) else None
+            if tsm_bar and twd and twd > 0:
+                premiums.append((tsm_bar["c"] * fx / (twd * 5) - 1) * 100)
+        if premiums:
+            adr_premium_5ma = round(sum(premiums) / len(premiums), 2)
+
     semis = []
     for symbol, name, is_tsm in SEMI_DEFS:
         card = make_card(symbol, name)
@@ -187,6 +207,7 @@ def _build_live_data(snapshot_mode: bool = False) -> dict:
         "snapshot_mode": snapshot_mode,
         "indices": indices,
         "semis": semis,
+        "adr_premium_5ma": adr_premium_5ma,
         "commodities": [],
     }
 
