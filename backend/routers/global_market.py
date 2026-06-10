@@ -64,19 +64,19 @@ def _last_weekdays(n: int) -> list[str]:
     return result
 
 
-def _fetch_grouped(date_str: str) -> dict[str, dict]:
-    """抓取指定日期全市場日線，回傳 symbol→bar dict（只留我們需要的 7 檔）。"""
+def _fetch_symbol_bars(symbol: str, from_date: str, to_date: str, limit: int = 10) -> list[dict]:
+    """抓取單一 symbol 的日線 bars，最新日在前，最多 limit 筆。"""
     try:
-        url = f"{POLYGON_BASE}/grouped/locale/us/market/stocks/{date_str}?adjusted=true&apiKey={POLYGON_KEY}"
+        url = (
+            f"{POLYGON_BASE}/ticker/{symbol}/range/1/day/{from_date}/{to_date}"
+            f"?adjusted=true&sort=desc&limit={limit}&apiKey={POLYGON_KEY}"
+        )
         r = requests.get(url, verify=False, timeout=15)
         r.raise_for_status()
-        data = r.json()
-        if data.get("resultsCount", 0) == 0:
-            return {}
-        return {bar["T"]: bar for bar in data.get("results", []) if bar["T"] in _ALL_SYMBOLS}
+        return r.json().get("results", [])
     except Exception as e:
-        _logger.warning("_fetch_grouped(%s) failed: %s", date_str, e)
-        return {}
+        _logger.warning("_fetch_symbol_bars(%s) failed: %s", symbol, e)
+        return []
 
 
 def _fetch_fx_rate() -> float | None:
@@ -147,24 +147,26 @@ def _build_live_data(snapshot_mode: bool = False) -> dict:
     """呼叫 Polygon.io 組裝完整 snapshot dict。"""
     fx, fx_stale = _get_fx()
 
-    # 收集最近 6 個有資料的交易日（多試幾天以防假日）
-    candidate_dates = _last_weekdays(10)
-    trading_data: list[dict[str, dict]] = []
-    for d in candidate_dates:
-        bars = _fetch_grouped(d)
-        if bars:
-            trading_data.append(bars)
-        if len(trading_data) == 6:
-            break
+    # 日期範圍：往前 14 個日曆天，足以涵蓋 6 個交易日（含假日緩衝）
+    to_date   = str(date.today() - timedelta(days=1))
+    from_date = str(date.today() - timedelta(days=14))
 
-    latest   = trading_data[0] if len(trading_data) > 0 else {}
-    prev     = trading_data[1] if len(trading_data) > 1 else {}
-    five_ago = trading_data[5] if len(trading_data) > 5 else {}
+    # 每個 symbol 各打一次 range API，拿 6 筆 bars
+    # 100ms 間隔避免免費方案速率限制（5 calls/min）
+    import time as _time
+    symbol_bars: dict[str, list[dict]] = {}
+    for sym in _ALL_SYMBOLS:
+        symbol_bars[sym] = _fetch_symbol_bars(sym, from_date, to_date, limit=6)
+        _time.sleep(0.1)
+
+    def get_bar(sym: str, idx: int) -> dict:
+        bars = symbol_bars.get(sym, [])
+        return bars[idx] if idx < len(bars) else {}
 
     def make_card(symbol: str, name: str) -> dict:
-        bar      = latest.get(symbol, {})
-        prev_bar = prev.get(symbol, {})
-        old_bar  = five_ago.get(symbol, {})
+        bar      = get_bar(symbol, 0)   # 最新日
+        prev_bar = get_bar(symbol, 1)   # 前一日
+        old_bar  = get_bar(symbol, 5)   # 5 個交易日前
         price = round(float(bar["c"]), 2) if bar else None
         change_pct = None
         if bar and prev_bar and prev_bar.get("c", 0) > 0:
@@ -179,15 +181,15 @@ def _build_live_data(snapshot_mode: bool = False) -> dict:
     tsm_twd_prices = _get_tsm_twd_prices(6)
     tsm_twd = tsm_twd_prices[0] if tsm_twd_prices else None
 
-    # TSM ADR 5MA：用最近 5 天的 ADR 價格 × 當日 TWD 價格計算溢價均值
+    # TSM ADR 5MA：5 天 ADR 溢價均值
     adr_premium_5ma: float | None = None
-    if fx and len(tsm_twd_prices) >= 1:
+    if fx and tsm_twd_prices:
+        tsm_bars = symbol_bars.get("TSM", [])
         premiums = []
-        for i in range(min(5, len(trading_data))):
-            tsm_bar = trading_data[i].get("TSM", {})
+        for i in range(min(5, len(tsm_bars))):
             twd = tsm_twd_prices[i] if i < len(tsm_twd_prices) else None
-            if tsm_bar and twd and twd > 0:
-                premiums.append((tsm_bar["c"] * fx / (twd * 5) - 1) * 100)
+            if tsm_bars[i] and twd and twd > 0:
+                premiums.append((tsm_bars[i]["c"] * fx / (twd * 5) - 1) * 100)
         if premiums:
             adr_premium_5ma = round(sum(premiums) / len(premiums), 2)
 
