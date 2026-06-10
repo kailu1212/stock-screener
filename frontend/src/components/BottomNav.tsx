@@ -5,6 +5,7 @@ const tabs = [
   { to: '/flow',     icon: '💰', label: '資金' },
   { to: '/sectors',  icon: '🔥', label: '族群' },
   { to: '/watchlist',icon: '⭐', label: '觀察' },
+  { to: '/global',   icon: '🌐', label: '全球' },
 ];
 
 export function BottomNav() {

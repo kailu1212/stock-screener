@@ -6,6 +6,8 @@ import { Watchlist } from './pages/Watchlist';
 import { StockDetail } from './pages/StockDetail';
 import { MoneyFlow } from './pages/MoneyFlow';
 import { SectorStrength } from './pages/SectorStrength';
+import { CalendarPage } from './pages/CalendarPage';
+import { GlobalMarket } from './pages/GlobalMarket';
 
 export default function App() {
   return (
@@ -23,6 +25,8 @@ export default function App() {
             <Route path="/sectors" element={<SectorStrength />} />
             <Route path="/watchlist" element={<Watchlist />} />
             <Route path="/stock/:symbol" element={<StockDetail />} />
+            <Route path="/calendar" element={<CalendarPage />} />
+            <Route path="/global" element={<GlobalMarket />} />
           </Routes>
         </main>
         {/* Mobile bottom nav */}

@@ -46,14 +46,16 @@ export function Sidebar() {
       <NavLink to="/flow" className={linkClass}>💰 資金流向</NavLink>
       <NavLink to="/sectors" className={linkClass}>🔥 強勢族群</NavLink>
       <NavLink to="/watchlist" className={linkClass}>⭐ 觀察清單</NavLink>
+      <NavLink to="/calendar" className={linkClass}>📅 台股行事歷</NavLink>
+      <NavLink to="/global" className={linkClass}>🌐 全球觀測</NavLink>
       <div className="mt-auto pt-4 border-t border-[#2a2a4a] flex flex-col gap-2">
         <button
           onClick={handleSync}
           disabled={syncing || !isAfterClose()}
-          title={isAfterClose() ? '立即抓取今日收盤股價（約 30 秒）' : '13:35 收盤後才可手動刷新'}
+          title={isAfterClose() ? '立即抓取今日收盤股價（約 30 秒）' : '13:35 收盤後才可手動抓取，排程自動更新於 16:00'}
           className="w-full bg-[#7c83fd] text-white text-xs py-1.5 rounded-md hover:opacity-90 disabled:opacity-50 disabled:cursor-not-allowed transition-opacity"
         >
-          {syncing ? '更新中...' : isAfterClose() ? '🔄 手動刷新股價' : '🔄 13:35 後可刷新'}
+          {syncing ? '更新中...' : isAfterClose() ? '🔄 手動刷新股價' : '🔄 13:35 後可刷新股價'}
         </button>
         <button
           onClick={handleHistorySync}
