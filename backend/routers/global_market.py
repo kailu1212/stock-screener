@@ -1,7 +1,16 @@
 from datetime import datetime, timezone, timedelta, date
 from fastapi import APIRouter
 import logging
-import yfinance as yf
+import requests
+import urllib3
+
+urllib3.disable_warnings(urllib3.exceptions.InsecureRequestWarning)
+
+_YF_HEADERS = {
+    "User-Agent": "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36",
+    "Accept": "application/json",
+}
+_YF_BASE = "https://query2.finance.yahoo.com/v8/finance/chart"
 
 _logger = logging.getLogger(__name__)
 
@@ -28,14 +37,31 @@ def _is_snapshot_mode(now: datetime | None = None) -> bool:
     return after_five and before_open
 
 
-def _fetch_fx_rate() -> float | None:
-    """從 yfinance 取得 USDTWD 匯率，失敗回傳 None。"""
+def _yf_get(symbol: str) -> dict | None:
+    """直接呼叫 Yahoo Finance Chart API，回傳 meta dict 或 None。"""
     try:
-        ticker = yf.Ticker("USDTWD=X")
-        info = ticker.fast_info
-        rate = getattr(info, "last_price", None)
-        if rate and rate > 20:  # 合理性檢查
-            return float(rate)
+        url = f"{_YF_BASE}/{symbol}?interval=1d&range=5d"
+        r = requests.get(url, headers=_YF_HEADERS, verify=False, timeout=10)
+        r.raise_for_status()
+        data = r.json()
+        result = data.get("chart", {}).get("result") or []
+        return result[0] if result else None
+    except Exception as e:
+        _logger.debug("_yf_get(%s) failed: %s", symbol, e)
+        return None
+
+
+def _fetch_fx_rate() -> float | None:
+    """從 Yahoo Finance 取得 USDTWD 匯率，失敗回傳 None。"""
+    try:
+        res = _yf_get("USDTWD%3DX")
+        if res:
+            closes = res.get("indicators", {}).get("quote", [{}])[0].get("close", [])
+            closes = [c for c in closes if c is not None]
+            if closes:
+                rate = float(closes[-1])
+                if rate > 20:
+                    return rate
     except Exception as e:
         _logger.warning("_fetch_fx_rate failed: %s", e)
     return None
@@ -70,25 +96,30 @@ def _get_fx() -> tuple[float | None, bool]:
 
 
 def _fetch_ticker_data(symbol: str) -> tuple[float | None, float | None]:
-    """
-    回傳 (price, change_pct)。任何錯誤回傳 (None, None)。
-    """
+    """回傳 (price, change_pct)。任何錯誤回傳 (None, None)。"""
     try:
-        ticker = yf.Ticker(symbol)
-        info = ticker.fast_info
-        price = getattr(info, "last_price", None)
-        prev = getattr(info, "previous_close", None)
-        if price is None or prev is None or prev == 0:
+        encoded = symbol.replace("^", "%5E").replace("=", "%3D")
+        res = _yf_get(encoded)
+        if not res:
             return None, None
-        change_pct = round((float(price) - float(prev)) / float(prev) * 100, 2)
-        return round(float(price), 2), change_pct
+        closes = res.get("indicators", {}).get("quote", [{}])[0].get("close", [])
+        closes = [c for c in closes if c is not None]
+        if len(closes) < 2:
+            return None, None
+        price = round(float(closes[-1]), 2)
+        prev = float(closes[-2])
+        if prev == 0:
+            return None, None
+        change_pct = round((price - prev) / prev * 100, 2)
+        return price, change_pct
     except Exception as e:
         _logger.debug("_fetch_ticker_data(%s) failed: %s", symbol, e)
         return None, None
 
 
 def _build_live_data(snapshot_mode: bool = False) -> dict:
-    """呼叫 yfinance 組裝完整 snapshot dict。"""
+    """呼叫 Yahoo Finance API 組裝完整 snapshot dict。"""
+    import time
     fx, fx_stale = _get_fx()
 
     index_defs = [
@@ -107,13 +138,16 @@ def _build_live_data(snapshot_mode: bool = False) -> dict:
     for symbol, name in index_defs:
         price, change_pct = _fetch_ticker_data(symbol)
         indices.append({"symbol": symbol, "name": name, "price": price, "change_pct": change_pct})
+        time.sleep(0.3)  # 避免 rate limiting
 
     # TSM ADR premium 需要 2330.TW
     tsm_twd_price, _ = _fetch_ticker_data("2330.TW")
+    time.sleep(0.3)
 
     semis = []
     for symbol, name, is_tsm in semi_defs:
         price, change_pct = _fetch_ticker_data(symbol)
+        time.sleep(0.3)
         adr_premium = None
         if is_tsm and price is not None and fx is not None and tsm_twd_price is not None:
             adr_premium = round((price * fx * 5 / tsm_twd_price - 1) * 100, 2)
