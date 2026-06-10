@@ -39,10 +39,12 @@ export const watchlistApi = {
 };
 
 export const syncApi = {
-  status: () => api.get<SyncStatus[]>('/sync/status').then(r => r.data),
+  status: (syncType?: string) => api.get<SyncStatus[]>('/sync/status', { params: syncType ? { sync_type: syncType } : {} }).then(r => r.data),
   prices: () => api.post('/sync/prices').then(r => r.data),
   trigger: () => api.post('/sync/trigger').then(r => r.data),
   chipsHistory: () => api.post('/sync/chips-history').then(r => r.data),
+  chipsHistoryAll: () => api.post('/sync/chips-history-all').then(r => r.data),
+  chipsHistoryAllStatus: () => api.get<{ needs_backfill: boolean; logs: Array<{ status: string; records: number; finished_at: string | null }> }>('/sync/chips-history-all/status').then(r => r.data),
   historyAll: () => api.post('/sync/history').then(r => r.data),
 };
 
@@ -67,9 +69,49 @@ export interface SectorStrength {
   score: number;
 }
 
+export interface CalendarEvent {
+  event_date: string;
+  event_type: string;
+  symbol: string;
+  name: string;
+  kind: string | null;
+  cash: number | null;
+  stock: number | null;
+  pay_date: string | null;
+}
+
+export const calendarApi = {
+  events: (start?: string, end?: string, event_type = 'dividend') =>
+    api.get<CalendarEvent[]>('/calendar/events', { params: { start, end, event_type } }).then(r => r.data),
+  lastSynced: () =>
+    api.get<{ last_synced: string | null }>('/calendar/last-synced').then(r => r.data),
+};
+
 export const chipsApi = {
   sectorFlow: (days: number) =>
     api.get<SectorFlow[]>('/chips/sector-flow', { params: { days } }).then(r => r.data),
   sectorStrength: () =>
     api.get<SectorStrength[]>('/chips/sector-strength').then(r => r.data),
+};
+
+export interface MarketCard {
+  symbol: string;
+  name: string;
+  price: number | null;
+  change_pct: number | null;
+  adr_premium?: number | null;
+}
+
+export interface GlobalSnapshot {
+  fx_usdtwd: number | null;
+  fx_updated_at: string | null;
+  fx_stale: boolean;
+  snapshot_mode: boolean;
+  indices: MarketCard[];
+  semis: MarketCard[];
+  commodities: MarketCard[];
+}
+
+export const globalApi = {
+  snapshot: () => api.get<GlobalSnapshot>('/global/snapshot').then(r => r.data),
 };
