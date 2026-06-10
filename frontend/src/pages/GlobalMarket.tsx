@@ -31,7 +31,7 @@ function MarketCardItem({ card, fxStale = false }: CardProps) {
       <div className={`text-sm font-medium ${getChangeColor(card.change_pct)}`}>
         {fmtPct(card.change_pct)}
       </div>
-      {card.adr_premium !== undefined && (
+      {card.adr_premium != null && (
         <div className="flex items-center gap-1 mt-1">
           <span className="text-xs text-gray-400">ADR 溢價</span>
           <span className={`text-xs font-semibold ${getChangeColor(card.adr_premium ?? null)}`}>
