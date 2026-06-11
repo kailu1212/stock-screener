@@ -44,6 +44,7 @@ export function Sidebar() {
       <StockSearch />
       <NavLink to="/scanner" className={linkClass}>🔍 全市場掃描</NavLink>
       <NavLink to="/flow" className={linkClass}>💰 資金流向</NavLink>
+      <NavLink to="/foreign-ratings" className={linkClass}>💼 外資評等</NavLink>
       <NavLink to="/sectors" className={linkClass}>🔥 強勢族群</NavLink>
       <NavLink to="/watchlist" className={linkClass}>⭐ 觀察清單</NavLink>
       <NavLink to="/global" className={linkClass}>🌐 全球觀測</NavLink>

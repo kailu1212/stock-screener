@@ -8,6 +8,7 @@ import { MoneyFlow } from './pages/MoneyFlow';
 import { SectorStrength } from './pages/SectorStrength';
 import { CalendarPage } from './pages/CalendarPage';
 import { GlobalMarket } from './pages/GlobalMarket';
+import { ForeignRatings } from './pages/ForeignRatings';
 
 export default function App() {
   return (
@@ -27,6 +28,7 @@ export default function App() {
             <Route path="/stock/:symbol" element={<StockDetail />} />
             <Route path="/calendar" element={<CalendarPage />} />
             <Route path="/global" element={<GlobalMarket />} />
+            <Route path="/foreign-ratings" element={<ForeignRatings />} />
           </Routes>
         </main>
         {/* Mobile bottom nav */}
