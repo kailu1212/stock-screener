@@ -214,9 +214,9 @@ def fetch_chips_today() -> list[dict]:
         result.append({
             "symbol": code,
             "date": today,
-            "foreign_net": to_int(row[4]),   # 外資買賣超
-            "trust_net": to_int(row[10]),     # 投信買賣超
-            "dealer_net": to_int(row[11]),    # 自營商買賣超
+            "foreign_net": to_int(row[4]) + to_int(row[7]),  # 外陸資(不含外資自營) + 外資自營商
+            "trust_net": to_int(row[10]),    # 投信買賣超
+            "dealer_net": to_int(row[11]),   # 自營商買賣超(自行+避險合計)
         })
     return result
 
@@ -474,7 +474,15 @@ def fetch_otc_chips_today() -> list[dict]:
         rows = r.json().get("tables", [{}])[0].get("data", [])
     except Exception:
         return []
-    # 24 cols: 代號, 名稱, [外資:3], [外資自營:3], [投信:3], [自營不含:3], [自營避險:3], [自營含避險:3], [重複:3], 合計
+    # 24 cols: 代號, 名稱,
+    #   [2-4]  外資(不含外資自營商) buy/sell/net
+    #   [5-7]  外資自營商 buy/sell/net
+    #   [8-10] 外資合計(含外資自營商) buy/sell/net  ← 注意：非投信
+    #   [11-13] 投信 buy/sell/net
+    #   [14-16] 自營(不含避險) buy/sell/net
+    #   [17-19] 自營避險 buy/sell/net
+    #   [20-22] 自營合計(含避險) buy/sell/net
+    #   [23]   三大法人合計 net
     def _i(s):
         try:
             return int(str(s).replace(",", ""))
@@ -489,9 +497,9 @@ def fetch_otc_chips_today() -> list[dict]:
             result.append({
                 "symbol": code,
                 "date": today,
-                "foreign_net": _i(row[4]),   # 外資買賣超
-                "trust_net":   _i(row[10]),  # 投信買賣超
-                "dealer_net":  _i(row[19]),  # 自營商(含避險)買賣超
+                "foreign_net": _i(row[10]),  # 外資合計(含外資自營商)買賣超
+                "trust_net":   _i(row[13]),  # 投信買賣超
+                "dealer_net":  _i(row[22]),  # 自營商合計(含避險)買賣超
             })
         except IndexError:
             continue

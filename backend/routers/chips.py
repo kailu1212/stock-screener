@@ -1,9 +1,35 @@
+import time
+import logging
 from collections import defaultdict
 from fastapi import APIRouter, Depends
 from sqlalchemy.orm import Session
 from sqlalchemy import text as sa_text
 from backend.database import get_db
 from backend.models import Stock
+
+_logger = logging.getLogger(__name__)
+
+# ^TWII cache: (rs_20d, timestamp)
+_twii_rs_cache: dict = {"rs": None, "ts": 0.0}
+_TWII_CACHE_TTL = 3600  # 1 hour
+
+
+def _fetch_twii_rs() -> float | None:
+    """取得台股加權指數(^TWII) 20日相對強度，快取 1 小時。"""
+    now = time.time()
+    if _twii_rs_cache["rs"] is not None and now - _twii_rs_cache["ts"] < _TWII_CACHE_TTL:
+        return _twii_rs_cache["rs"]
+    try:
+        from backend.routers.global_market import _fetch_yahoo_bars
+        bars = _fetch_yahoo_bars("^TWII", days=30)
+        if bars and len(bars) >= 21:
+            rs = (bars[0]["c"] - bars[20]["c"]) / bars[20]["c"] * 100
+            _twii_rs_cache["rs"] = round(rs, 2)
+            _twii_rs_cache["ts"] = now
+            return _twii_rs_cache["rs"]
+    except Exception as e:
+        _logger.warning("_fetch_twii_rs failed: %s", e)
+    return None
 
 router = APIRouter(prefix="/chips", tags=["chips"])
 
@@ -17,12 +43,13 @@ def sector_flow(days: int = 5, db: Session = Depends(get_db)):
     rows = db.execute(sa_text("""
         SELECT
             s.industry,
-            CAST(COALESCE(SUM(c.foreign_net), 0) AS INTEGER) AS foreign_net,
-            CAST(COALESCE(SUM(c.trust_net),   0) AS INTEGER) AS trust_net,
-            CAST(COALESCE(SUM(c.dealer_net),  0) AS INTEGER) AS dealer_net,
+            CAST(COALESCE(SUM(CAST(c.foreign_net AS FLOAT) * sp.close / 1000000.0), 0) AS INTEGER) AS foreign_net,
+            CAST(COALESCE(SUM(CAST(c.trust_net   AS FLOAT) * sp.close / 1000000.0), 0) AS INTEGER) AS trust_net,
+            CAST(COALESCE(SUM(CAST(c.dealer_net  AS FLOAT) * sp.close / 1000000.0), 0) AS INTEGER) AS dealer_net,
             COUNT(DISTINCT c.date) AS data_days
         FROM chips c
         JOIN stocks s ON c.symbol = s.symbol
+        JOIN stock_prices sp ON sp.symbol = c.symbol AND sp.date = c.date
         WHERE c.date IN (
             SELECT date FROM (
                 SELECT date, COUNT(*) AS cnt FROM chips
@@ -36,9 +63,9 @@ def sector_flow(days: int = 5, db: Session = Depends(get_db)):
         AND s.industry IS NOT NULL
         GROUP BY s.industry
         ORDER BY (
-            COALESCE(SUM(c.foreign_net), 0) +
-            COALESCE(SUM(c.trust_net),   0) +
-            COALESCE(SUM(c.dealer_net),  0)
+            COALESCE(SUM(CAST(c.foreign_net AS FLOAT) * sp.close), 0) +
+            COALESCE(SUM(CAST(c.trust_net   AS FLOAT) * sp.close), 0) +
+            COALESCE(SUM(CAST(c.dealer_net  AS FLOAT) * sp.close), 0)
         ) DESC
     """), {"days": days}).fetchall()
 
@@ -90,8 +117,12 @@ def sector_strength(db: Session = Depends(get_db)):
         if close_20d and close_20d > 0 and rn == 1:
             sym_data[symbol]['rs_20d'] = (close - close_20d) / close_20d * 100
 
-    all_rs = [d['rs_20d'] for d in sym_data.values() if 'rs_20d' in d]
-    market_rs = sum(all_rs) / len(all_rs) if all_rs else 0
+    twii_rs = _fetch_twii_rs()
+    if twii_rs is not None:
+        market_rs = twii_rs
+    else:
+        all_rs = [d['rs_20d'] for d in sym_data.values() if 'rs_20d' in d]
+        market_rs = sum(all_rs) / len(all_rs) if all_rs else 0
 
     # 3. Aggregate by industry
     ind_stats: dict = defaultdict(lambda: {'rs_list': [], 'up': 0, 'total': 0})
@@ -176,6 +207,9 @@ def sector_strength(db: Session = Depends(get_db)):
         consec_pts  = 25 if consec >= 5 else (15 if consec >= 3 else (5 if consec >= 1 else 0))
         consensus   = 20 if (foreign_pos and trust_pos) else (10 if (foreign_pos or trust_pos) else 0)
         score = rs_pts + breadth_pts + consec_pts + consensus
+        # rel_RS 為負（輸給大盤）→ 上限 50，防止防禦型族群靠連買天數空降排名
+        if rel_rs <= 0:
+            score = min(score, 50)
 
         results.append({
             'industry':        ind,

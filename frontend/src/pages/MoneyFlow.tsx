@@ -8,12 +8,11 @@ const DAYS_OPTIONS = [
 ];
 
 function fmtNet(v: number): string {
-  // 存儲單位為股（1張=1000股），統一換算成張顯示
-  const lots = v / 1000;
-  const abs = Math.abs(lots);
-  if (abs >= 10_000) return `${(lots / 10_000).toFixed(1)}萬張`;
-  if (abs >= 1)      return `${Math.round(lots).toLocaleString()}張`;
-  return `${v}股`;
+  // 單位：百萬元（NT$ million）
+  const abs = Math.abs(v);
+  if (abs >= 100) return `${(v / 100).toFixed(1)}億`;
+  if (abs >= 1)   return `${Math.round(v)}百萬`;
+  return `0`;
 }
 
 function NetBar({ value, max }: { value: number; max: number }) {
@@ -86,9 +85,15 @@ export function MoneyFlow() {
     setTimeout(() => setSyncing(false), 3000);
   };
 
-  const maxAbs = Math.max(...data.map(r => Math.abs(r.total_net)), 1);
-  const foreignMax = Math.max(...data.map(r => Math.abs(r.foreign_net)), 1);
-  const trustMax = Math.max(...data.map(r => Math.abs(r.trust_net)), 1);
+  // 用 80 百分位當 Bar 上限，避免極端值把其他族群壓縮到看不見
+  const pct80 = (arr: number[]) => {
+    if (arr.length === 0) return 1;
+    const sorted = [...arr].sort((a, b) => a - b);
+    return sorted[Math.floor(sorted.length * 0.8)] || 1;
+  };
+  const maxAbs = pct80(data.map(r => Math.abs(r.total_net)));
+  const foreignMax = pct80(data.map(r => Math.abs(r.foreign_net)));
+  const trustMax = pct80(data.map(r => Math.abs(r.trust_net)));
 
   const topBuy = data.filter(r => r.total_net > 0).slice(0, 5);
   const topSell = [...data].sort((a, b) => a.total_net - b.total_net).filter(r => r.total_net < 0).slice(0, 5);
