@@ -15,6 +15,7 @@
 | [Yahoo Finance（美股）](#5-yahoo-finance-美股行情) | query1.finance.yahoo.com | 美股指數 / ADR | 429 偵測 | 無（需偽裝） |
 | [Yahoo Finance（除息曆）](#6-yahoo-finance-台股除息日曆) | tw.stock.yahoo.com | 除權息行事曆 | 無明確限制 | 無 |
 | [台灣銀行](#7-台灣銀行-匯率) | rate.bot.com.tw | USD/TWD 即期匯率 | 無 | 無 |
+| [NVIDIA NIM](#8-nvidia-nim-llm) | integrate.api.nvidia.com | AI 預生成供應鏈分析 | **40 req/min** | API Key |
 
 ---
 
@@ -376,6 +377,119 @@ GET https://rate.bot.com.tw/xrt?Lang=zh-TW
 - SSL 驗證：停用（`verify=False`，該站憑證有問題）
 - Timeout：10s
 - 排程：每日 08:00
+
+---
+
+## 8. NVIDIA NIM LLM
+
+**檔案**：`backend/llm/nvidia_nim.py`（待建立）  
+**HTTP 客戶端**：`requests`（**不用** `curl_cffi`，NVIDIA 是標準 REST API）  
+**用途**：AI 預生成個股/ETF 供應鏈分析、概念標籤、一句話定位  
+**環境變數**：`NVIDIA_API_KEY`、`NVIDIA_NIM_MODEL`、`NVIDIA_NIM_BASE_URL`（`.env` 檔）  
+**Rate Limit**：**40 req/min**（NVIDIA NIM 免費 tier 全模型統一配額）  
+**模型**：`qwen/qwen3.5-122b-a10b`（Qwen MoE，122B 總參數 / 10B activated，中文台股知識優）
+
+### 呼叫方式
+
+```
+POST https://integrate.api.nvidia.com/v1/chat/completions
+Authorization: Bearer {NVIDIA_API_KEY}
+Content-Type: application/json
+```
+
+```python
+import requests
+
+resp = requests.post(
+    f"{NVIDIA_NIM_BASE_URL}/chat/completions",
+    headers={
+        "Authorization": f"Bearer {NVIDIA_API_KEY}",
+        "Content-Type": "application/json",
+    },
+    json={
+        "model": NVIDIA_NIM_MODEL,
+        "messages": [
+            {"role": "system", "content": SYSTEM_PROMPT},
+            {"role": "user",   "content": f"股票代碼：{symbol}，公司名稱：{name}"},
+        ],
+        "temperature": 0.2,
+        "max_tokens": 1024,
+    },
+    timeout=60,
+)
+content = resp.json()["choices"][0]["message"]["content"]
+data = json.loads(content)   # 模型直接輸出乾淨 JSON，無需 strip markdown
+```
+
+### 個股 Prompt（System）
+
+```
+你是台股產業分析師。針對給定的台股代碼與名稱，輸出嚴格 JSON：
+{
+  "one_liner": "<不超過 40 字的公司定位>",
+  "tags": ["<概念標籤1>", ...],
+  "upstream":   [{"symbol":"<4碼>","name":"<公司>","relation":"<供應原料/設備/IP>"}],
+  "midstream":  [{"symbol":"...","name":"...","relation":"<同業競爭>"}],
+  "downstream": [{"symbol":"...","name":"...","relation":"<客戶/終端應用>"}]
+}
+規則：
+- tags 最多 5 個，例：「AI 伺服器」「CoWoS」「IP 矽智財」
+- upstream/midstream/downstream 各 3-5 檔，必須是台股上市櫃公司（4 位數代碼）
+- 若你不確定關聯，寧可少填也不要編造
+- 只輸出 JSON，不要 markdown 圍欄、不要解釋文字
+```
+
+### ETF Prompt（System）
+
+```
+你是台股 ETF 分析師。針對給定的 ETF 代碼與名稱，輸出嚴格 JSON：
+{
+  "one_liner": "<不超過 40 字的 ETF 定位與選股邏輯>",
+  "tags": ["<投資主題1>", ...],
+  "holdings": [{"symbol":"<4碼>","name":"<公司>"}]
+}
+規則：
+- tags 最多 5 個，例：「高股息」「半導體」「低波動」「ESG」
+- holdings 為 Top 10 成分股，必須是台股上市櫃公司
+- 只輸出 JSON
+```
+
+### Rate Limit 控制
+
+```python
+import time
+
+class TokenBucket:
+    """40 req/min → 每 1.5 秒發一個請求。"""
+    def __init__(self, rate=40, per=60):
+        self.interval = per / rate  # 1.5s
+
+    def wait(self):
+        time.sleep(self.interval)
+```
+
+### 回傳範例（3014 聯陽）
+
+```json
+{
+  "one_liner": "聯陽科技專注於晶片組、USB 控制器及 AIoT 晶片設計，為台灣 IC 設計龍頭之一。",
+  "tags": ["IC 設計", "晶片組", "USB 控制器", "AIoT", "半導體"],
+  "upstream": [
+    {"symbol": "2337", "name": "旺宏", "relation": "供應晶圓代工"},
+    {"symbol": "2303", "name": "聯電", "relation": "供應晶圓代工"},
+    {"symbol": "2454", "name": "聯發科", "relation": "技術授權/IP 合作"}
+  ],
+  "midstream": [
+    {"symbol": "3034", "name": "聯詠", "relation": "同業競爭"},
+    {"symbol": "2448", "name": "晶豪科", "relation": "同業競爭"}
+  ],
+  "downstream": [
+    {"symbol": "2308", "name": "台達電", "relation": "客戶/電源管理應用"},
+    {"symbol": "2377", "name": "微星",   "relation": "客戶/主機板應用"},
+    {"symbol": "2353", "name": "華碩",   "relation": "客戶/終端設備應用"}
+  ]
+}
+```
 
 ---
 
