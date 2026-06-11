@@ -890,11 +890,11 @@ def sync_chips_history_all(db: Session, days: int = 20, calls_per_hour: int = 50
             if rows:
                 _upsert_chip_rows(rows)
                 count += len(rows)
-                db.commit()
         except Exception:
             errors += 1
-        # 每 100 支寫一次進度 log
-        if i % 100 == 0:
+        # 每 50 支批次 commit，減少 write lock 佔用頻率，讓其他任務有機會插入
+        if i % 50 == 0:
+            db.commit()
             _log(db, "chips_history_all", "running", count, started_at=started)
 
     status = "success" if errors == 0 else "partial"
