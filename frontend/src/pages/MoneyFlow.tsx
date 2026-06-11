@@ -174,7 +174,8 @@ export function MoneyFlow() {
                   <th className="px-3 py-2 text-left">族群</th>
                   <th className="px-3 py-2 text-left">外資</th>
                   <th className="px-3 py-2 text-left">投信</th>
-                  <th className="px-3 py-2 text-left w-48">合計（千股）</th>
+                  <th className="px-3 py-2 text-left hidden md:table-cell">自營</th>
+                  <th className="px-3 py-2 text-left w-48">三大法人合計</th>
                 </tr>
               </thead>
               <tbody>
@@ -189,6 +190,11 @@ export function MoneyFlow() {
                     <td className="px-3 py-2">
                       <span className={`text-xs font-mono ${row.trust_net >= 0 ? 'text-green-400' : 'text-red-400'}`}>
                         {row.trust_net >= 0 ? '+' : ''}{fmtNet(row.trust_net)}
+                      </span>
+                    </td>
+                    <td className="px-3 py-2 hidden md:table-cell">
+                      <span className={`text-xs font-mono ${row.dealer_net >= 0 ? 'text-green-400' : 'text-red-400'}`}>
+                        {row.dealer_net >= 0 ? '+' : ''}{fmtNet(row.dealer_net)}
                       </span>
                     </td>
                     <td className="px-3 py-2 min-w-[180px]">
