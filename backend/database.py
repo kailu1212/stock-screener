@@ -33,5 +33,5 @@ def get_db():
         db.close()
 
 def init_db():
-    from backend.models import Stock, StockPrice, Fundamental, Chip, Watchlist, SyncLog
+    from backend.models import Stock, StockPrice, Fundamental, Chip, Watchlist, SyncLog, AnalystRating
     Base.metadata.create_all(bind=engine)

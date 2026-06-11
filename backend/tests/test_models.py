@@ -20,3 +20,60 @@ def test_sync_log_model(db_session):
     db_session.add(log)
     db_session.flush()
     assert db_session.query(SyncLog).filter_by(sync_type="prices").first() is not None
+
+
+def test_analyst_rating_create_and_unique(db_session):
+    from datetime import date, datetime
+    from backend.models import AnalystRating
+
+    r = AnalystRating(
+        rating_date=date(2026, 6, 11),
+        symbol="2330",
+        analyst_source="Factset",
+        action="升",
+        old_rating="買進",
+        new_rating="強力買進",
+        old_target=900.0,
+        new_target=1100.0,
+        fetched_at=datetime(2026, 6, 11, 18, 5),
+    )
+    db_session.add(r)
+    db_session.commit()
+    assert r.id is not None
+
+    # UNIQUE(rating_date, symbol, analyst_source) 應擋下重複
+    dup = AnalystRating(
+        rating_date=date(2026, 6, 11),
+        symbol="2330",
+        analyst_source="Factset",
+        action="降",
+        new_target=800.0,
+        fetched_at=datetime(2026, 6, 11, 18, 6),
+    )
+    db_session.add(dup)
+    import pytest
+    from sqlalchemy.exc import IntegrityError
+    with pytest.raises(IntegrityError):
+        db_session.commit()
+    db_session.rollback()
+
+
+def test_analyst_rating_nullable_fields(db_session):
+    """鉅亨網來源欄位常為 NULL — 模型必須允許。"""
+    from datetime import date, datetime
+    from backend.models import AnalystRating
+
+    r = AnalystRating(
+        rating_date=date(2026, 6, 11),
+        symbol="6274",
+        analyst_source="Factset",
+        action=None,
+        old_rating=None,
+        new_rating=None,
+        old_target=None,
+        new_target=1745.0,
+        fetched_at=datetime.utcnow(),
+    )
+    db_session.add(r)
+    db_session.commit()
+    assert r.id is not None

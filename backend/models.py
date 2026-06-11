@@ -98,3 +98,18 @@ class CalendarEvent(Base):
     stock: Mapped[Optional[float]] = mapped_column(Float)
     pay_date: Mapped[Optional[date]] = mapped_column(Date)
     fetched_at: Mapped[datetime] = mapped_column(DateTime, default=datetime.utcnow)
+
+
+class AnalystRating(Base):
+    __tablename__ = "analyst_ratings"
+    __table_args__ = (UniqueConstraint("rating_date", "symbol", "analyst_source"),)
+    id: Mapped[int] = mapped_column(primary_key=True)
+    rating_date: Mapped[date] = mapped_column(Date, nullable=False)
+    symbol: Mapped[str] = mapped_column(String(10), nullable=False)
+    analyst_source: Mapped[str] = mapped_column(String(20), nullable=False, default="Factset")
+    action: Mapped[Optional[str]] = mapped_column(String(10))
+    old_rating: Mapped[Optional[str]] = mapped_column(String(20))
+    new_rating: Mapped[Optional[str]] = mapped_column(String(20))
+    old_target: Mapped[Optional[float]] = mapped_column(Float)
+    new_target: Mapped[Optional[float]] = mapped_column(Float)
+    fetched_at: Mapped[datetime] = mapped_column(DateTime, nullable=False)
