@@ -4,6 +4,7 @@ from datetime import datetime, date, timedelta
 from sqlalchemy.orm import Session
 from sqlalchemy.dialects.sqlite import insert
 from backend.models import Stock, StockPrice, Chip, Fundamental, SyncLog
+from backend.data.fetcher_cnyes import fetch_analyst_ratings
 from backend.data.fetcher_twse import (
     fetch_all_prices_today,
     fetch_otc_prices_today,
@@ -938,4 +939,41 @@ def sync_calendar(db: Session) -> int:
     except Exception as e:
         db.rollback()
         _log(db, "calendar", "failed", error=str(e), started_at=started)
+        return 0
+
+
+def sync_analyst_ratings(db: Session) -> int:
+    """抓鉅亨網近 7 天 QFII 評等事件流並 upsert 進 analyst_ratings。
+
+    成功：寫入 SyncLog status='success'，回傳 upsert 筆數。
+    抓到空 list：寫 status='skipped' + error='empty (parser returned nothing)'。
+    例外：rollback + status='failed' + error=str(exc)。
+    """
+    from backend.models import AnalystRating
+
+    started = datetime.utcnow()
+    try:
+        records = fetch_analyst_ratings()
+        if not records:
+            _log(db, "analyst_ratings", "skipped", 0,
+                 error="empty (parser returned nothing)", started_at=started)
+            return 0
+        count = 0
+        now = datetime.utcnow()
+        for r in records:
+            payload = {**r, "fetched_at": now}
+            stmt = insert(AnalystRating).values(**payload)
+            stmt = stmt.on_conflict_do_update(
+                index_elements=["rating_date", "symbol", "analyst_source"],
+                set_={k: v for k, v in payload.items()
+                      if k not in ("rating_date", "symbol", "analyst_source")},
+            )
+            db.execute(stmt)
+            count += 1
+        db.commit()
+        _log(db, "analyst_ratings", "success", count, started_at=started)
+        return count
+    except Exception as e:
+        db.rollback()
+        _log(db, "analyst_ratings", "failed", error=str(e), started_at=started)
         return 0
