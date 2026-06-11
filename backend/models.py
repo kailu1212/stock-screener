@@ -1,7 +1,7 @@
 # backend/models.py
 from datetime import datetime, date, timezone
 from typing import Optional
-from sqlalchemy import String, Float, Integer, Date, DateTime, Text, UniqueConstraint
+from sqlalchemy import JSON, Index, String, Float, Integer, Date, DateTime, Text, UniqueConstraint
 from sqlalchemy.orm import Mapped, mapped_column
 from backend.database import Base
 
@@ -22,6 +22,10 @@ class Stock(Base):
     paid_capital: Mapped[Optional[float]] = mapped_column(Float)
     website: Mapped[Optional[str]] = mapped_column(String(200))
     updated_at: Mapped[Optional[datetime]] = mapped_column(DateTime)
+
+    @property
+    def is_etf(self) -> bool:
+        return self.symbol.startswith("00")
 
 class StockPrice(Base):
     __tablename__ = "stock_prices"
@@ -113,3 +117,28 @@ class AnalystRating(Base):
     old_target: Mapped[Optional[float]] = mapped_column(Float)
     new_target: Mapped[Optional[float]] = mapped_column(Float)
     fetched_at: Mapped[datetime] = mapped_column(DateTime, nullable=False)
+
+
+class StockSupplyChain(Base):
+    __tablename__ = "stock_supply_chain"
+    symbol: Mapped[str] = mapped_column(String(10), primary_key=True)
+    asset_type: Mapped[str] = mapped_column(String(10), nullable=False)
+    one_liner: Mapped[Optional[str]] = mapped_column(Text)
+    tags: Mapped[Optional[list]] = mapped_column(JSON)
+    upstream: Mapped[Optional[list]] = mapped_column(JSON)
+    midstream: Mapped[Optional[list]] = mapped_column(JSON)
+    downstream: Mapped[Optional[list]] = mapped_column(JSON)
+    holdings: Mapped[Optional[list]] = mapped_column(JSON)
+    generated_at: Mapped[datetime] = mapped_column(DateTime, nullable=False)
+    model_version: Mapped[Optional[str]] = mapped_column(String(50))
+
+
+class StockTag(Base):
+    __tablename__ = "stock_tags"
+    __table_args__ = (
+        UniqueConstraint("symbol", "tag"),
+        Index("idx_stock_tags_tag", "tag"),
+    )
+    id: Mapped[int] = mapped_column(primary_key=True)
+    symbol: Mapped[str] = mapped_column(String(10), nullable=False)
+    tag: Mapped[str] = mapped_column(String(50), nullable=False)
