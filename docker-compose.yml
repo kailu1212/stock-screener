@@ -9,6 +9,9 @@ services:
     environment:
       - DATABASE_URL=sqlite:////data/stock_screener.db
       - FINMIND_TOKEN=${FINMIND_TOKEN}
+      - NVIDIA_API_KEY=${NVIDIA_API_KEY}
+      - NVIDIA_NIM_MODEL=${NVIDIA_NIM_MODEL:-qwen/qwen3.5-122b-a10b}
+      - NVIDIA_NIM_BASE_URL=${NVIDIA_NIM_BASE_URL:-https://integrate.api.nvidia.com/v1}
     restart: unless-stopped
 
   frontend:

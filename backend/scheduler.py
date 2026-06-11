@@ -18,6 +18,15 @@ from backend.data.sync import (
 _scheduler = BackgroundScheduler(timezone="Asia/Taipei")
 
 
+def _run_supply_chain_batch():
+    """季度批次：呼叫 NVIDIA NIM 預生成全市場供應鏈分析。"""
+    import subprocess, sys
+    subprocess.run(
+        [sys.executable, "scripts/build_supply_chain_data.py"],
+        cwd="/app",
+    )
+
+
 def _latest_price_date() -> date | None:
     from sqlalchemy import text as sa_text
     with engine.connect() as conn:
@@ -355,6 +364,17 @@ def start_scheduler():
             )
     finally:
         db.close()
+
+    # 供應鏈 AI 批次：季度預生成（對齊台股財報揭露時程）
+    for _month, _day in [(4, 1), (5, 16), (8, 15), (11, 15)]:
+        _scheduler.add_job(
+            _run_supply_chain_batch,
+            CronTrigger(month=_month, day=_day, hour=2, minute=0),
+            id=f"supply_chain_{_month:02d}{_day:02d}",
+            misfire_grace_time=86400,
+            coalesce=True,
+        )
+
     _scheduler.start()
 
 def stop_scheduler():
