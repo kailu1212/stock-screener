@@ -3,7 +3,9 @@ from fastapi import APIRouter, Depends, HTTPException
 from sqlalchemy.orm import Session
 import pandas as pd
 from backend.database import get_db
-from backend.models import Stock, StockPrice, Fundamental, Chip
+from backend.models import Stock, StockPrice, Fundamental, Chip, StockSupplyChain
+from backend.scoring.technical import calc_technical_score
+from backend.scoring.chips import calc_chips_score
 from backend.indicators.technical import calc_all_technical
 from backend.indicators.fundamental import calc_pe
 from backend.indicators.chips import calc_chips_summary
@@ -176,4 +178,35 @@ def get_stock_chart(symbol: str, days: int = 60, db: Session = Depends(get_db)):
         "symbol": symbol,
         "candles": _clean(df[["date", "open", "high", "low", "close", "volume"]].to_dict("records")),
         "indicators": _clean(df[["date", "ma5", "ma10", "ma20", "ma60", "kd_k", "kd_d", "rsi14", "macd", "macd_signal", "macd_hist"]].to_dict("records")),
+    }
+
+
+@router.get("/{symbol}/supply-chain")
+def get_supply_chain(symbol: str, db: Session = Depends(get_db)):
+    """讀取預生成的 AI 供應鏈內容，read-time 不打 LLM。"""
+    record = db.query(StockSupplyChain).filter_by(symbol=symbol).first()
+    if not record:
+        return {"available": False}
+    return {
+        "available": True,
+        "asset_type": record.asset_type,
+        "one_liner": record.one_liner,
+        "tags": record.tags,
+        "upstream": record.upstream,
+        "midstream": record.midstream,
+        "downstream": record.downstream,
+        "holdings": record.holdings,
+        "generated_at": record.generated_at.isoformat(),
+    }
+
+
+@router.get("/{symbol}/scores")
+def get_scores(symbol: str, db: Session = Depends(get_db)):
+    """即時計算量化評分（規則引擎，無 LLM）。"""
+    stock = db.query(Stock).filter_by(symbol=symbol).first()
+    if not stock:
+        raise HTTPException(status_code=404, detail="Stock not found")
+    return {
+        "technical": calc_technical_score(symbol, db),
+        "chips": None if stock.is_etf else calc_chips_score(symbol, db),
     }

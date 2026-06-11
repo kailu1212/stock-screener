@@ -1,0 +1,95 @@
+# backend/tests/test_supply_chain_api.py
+from datetime import date, timedelta, datetime
+import pytest
+from backend.models import Stock, StockPrice, Chip, StockSupplyChain
+
+
+@pytest.fixture
+def seeded(db_session):
+    db_session.query(StockSupplyChain).filter(
+        StockSupplyChain.symbol.in_(["2330", "0050"])
+    ).delete(synchronize_session=False)
+    db_session.query(StockPrice).filter(
+        StockPrice.symbol.in_(["2330", "0050"])
+    ).delete(synchronize_session=False)
+    db_session.query(Stock).filter(
+        Stock.symbol.in_(["2330", "0050"])
+    ).delete(synchronize_session=False)
+    db_session.flush()
+
+    db_session.add_all([
+        Stock(symbol="2330", name="台積電", market="TWSE"),
+        Stock(symbol="0050", name="元大台灣50", market="TWSE"),
+    ])
+    today = date.today()
+    for i in range(65):
+        d = today - timedelta(days=i)
+        db_session.add(StockPrice(symbol="2330", date=d,
+                                  open=900.0, high=910.0, low=890.0,
+                                  close=900.0, volume=10000))
+    db_session.add(StockSupplyChain(
+        symbol="2330",
+        asset_type="stock",
+        one_liner="台積電是全球最大晶圓代工廠，製程技術領先同業。",
+        tags=["晶圓代工", "AI 晶片", "先進封裝"],
+        upstream=[{"symbol": "4543", "name": "廣越", "relation": "供應石英"}],
+        midstream=[{"symbol": "2303", "name": "聯電", "relation": "同業競爭"}],
+        downstream=[{"symbol": "2454", "name": "聯發科", "relation": "客戶/AP"}],
+        holdings=None,
+        generated_at=datetime.utcnow(),
+        model_version="qwen3.5-122b-a10b",
+    ))
+    db_session.add(StockSupplyChain(
+        symbol="0050",
+        asset_type="etf",
+        one_liner="追蹤台灣加權指數前 50 大市值個股。",
+        tags=["大型股", "台灣市場"],
+        upstream=None, midstream=None, downstream=None,
+        holdings=[{"symbol": "2330", "name": "台積電"}],
+        generated_at=datetime.utcnow(),
+        model_version="qwen3.5-122b-a10b",
+    ))
+    db_session.flush()
+
+
+def test_supply_chain_stock(client, seeded):
+    resp = client.get("/stocks/2330/supply-chain")
+    assert resp.status_code == 200
+    data = resp.json()
+    assert data["available"] is True
+    assert data["asset_type"] == "stock"
+    assert "晶圓代工" in data["tags"]
+    assert len(data["upstream"]) == 1
+    assert data["holdings"] is None
+
+
+def test_supply_chain_etf(client, seeded):
+    resp = client.get("/stocks/0050/supply-chain")
+    assert resp.status_code == 200
+    data = resp.json()
+    assert data["available"] is True
+    assert data["asset_type"] == "etf"
+    assert len(data["holdings"]) == 1
+    assert data["upstream"] is None
+
+
+def test_supply_chain_not_found(client, seeded):
+    resp = client.get("/stocks/9999/supply-chain")
+    assert resp.status_code == 200
+    assert resp.json()["available"] is False
+
+
+def test_scores_technical_only_for_etf(client, seeded):
+    resp = client.get("/stocks/0050/scores")
+    assert resp.status_code == 200
+    data = resp.json()
+    assert "technical" in data
+    assert data["chips"] is None
+
+
+def test_scores_both_for_stock(client, seeded):
+    resp = client.get("/stocks/2330/scores")
+    assert resp.status_code == 200
+    data = resp.json()
+    assert "technical" in data
+    assert "chips" in data
