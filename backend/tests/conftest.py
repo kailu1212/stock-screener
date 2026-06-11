@@ -28,11 +28,17 @@ def test_engine():
 
 @pytest.fixture
 def db_session(test_engine):
-    Session = sessionmaker(bind=test_engine)
+    # 用 connection-level transaction 包住整個測試，
+    # 確保 sync_analyst_ratings() 內的 db.commit() 也能在測試結束後被 rollback，
+    # 讓每個測試完全隔離，不污染後續測試的 DB 狀態。
+    connection = test_engine.connect()
+    transaction = connection.begin()
+    Session = sessionmaker(bind=connection)
     session = Session()
     yield session
-    session.rollback()
     session.close()
+    transaction.rollback()
+    connection.close()
 
 @pytest.fixture
 def client(db_session):
