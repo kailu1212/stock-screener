@@ -11,6 +11,7 @@ from backend.data.sync import (
     sync_fundamentals_all, needs_gross_margin_backfill,
     sync_otc_revenue_monthly, needs_otc_revenue_backfill,
     sync_calendar,
+    sync_analyst_ratings,
 )
 
 _scheduler = BackgroundScheduler(timezone="Asia/Taipei")
@@ -76,6 +77,8 @@ def check_and_catchup():
         threading.Thread(target=_run_catchup, daemon=True).start()
     if _calendar_needs_sync():
         threading.Thread(target=_run_sync_calendar, daemon=True).start()
+    if _analyst_ratings_empty():
+        threading.Thread(target=_run_analyst_ratings, daemon=True).start()
 
 def _run_daily():
     """每個交易日收盤後：股價 → 三大法人 → PE/殖利率/PB → 月營收YoY → 季報"""
@@ -106,6 +109,21 @@ def _run_sync_calendar():
         sync_calendar(db)
     finally:
         db.close()
+
+
+def _run_analyst_ratings():
+    db = SessionLocal()
+    try:
+        sync_analyst_ratings(db)
+    finally:
+        db.close()
+
+
+def _analyst_ratings_empty() -> bool:
+    from sqlalchemy import text as sa_text
+    with engine.connect() as conn:
+        n = conn.execute(sa_text("SELECT COUNT(*) FROM analyst_ratings")).scalar() or 0
+    return n == 0
 
 
 def _run_gross_margin_backfill():
@@ -284,6 +302,14 @@ def start_scheduler():
         CronTrigger(hour=21, minute=30, day_of_week="mon-fri"),
         id="global_snapshot_capture",
         misfire_grace_time=1800,
+        coalesce=True,
+    )
+    # 鉅亨網 QFII 評等：每日 18:00 台北時間（BackgroundScheduler 已 timezone="Asia/Taipei"），含週末
+    _scheduler.add_job(
+        _run_analyst_ratings,
+        CronTrigger(hour=18, minute=0),
+        id="analyst_ratings",
+        misfire_grace_time=3600,
         coalesce=True,
     )
     db = SessionLocal()
