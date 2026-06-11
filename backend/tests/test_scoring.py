@@ -63,3 +63,62 @@ def test_technical_score_returns_indicators(db_session):
         assert "rsi" in result["indicators"]
         assert "ma20" in result["indicators"]
         assert "ma60" in result["indicators"]
+
+
+from datetime import date, timedelta
+from backend.models import Chip
+from backend.scoring.chips import calc_chips_score
+
+
+def _make_chips(db_session, symbol: str, foreign_nets: list, trust_nets: list):
+    """建立最近 N 天籌碼，index 0 = 今天最新。"""
+    db_session.query(Chip).filter(Chip.symbol == symbol).delete()
+    db_session.flush()
+    today = date.today()
+    for i, (fn, tn) in enumerate(zip(foreign_nets, trust_nets)):
+        d = today - timedelta(days=i)
+        db_session.add(Chip(symbol=symbol, date=d,
+                            foreign_net=fn, trust_net=tn,
+                            dealer_net=0, margin_balance=0,
+                            short_balance=0, margin_ratio=0.0))
+    db_session.flush()
+
+
+def test_chips_score_no_data(db_session):
+    """無籌碼資料回傳 score=None。"""
+    db_session.query(Chip).filter(Chip.symbol == "C000").delete()
+    db_session.flush()
+    result = calc_chips_score("C000", db_session)
+    assert result["score"] is None
+
+
+def test_chips_score_strong_foreign_buy(db_session):
+    """外資 5 日買超 4 天 → 加 20 分，score > 50。"""
+    _make_chips(db_session, "C001",
+                foreign_nets=[10000, 8000, -1000, 5000, 6000],
+                trust_nets=[0, 0, 0, 0, 0])
+    result = calc_chips_score("C001", db_session)
+    assert result["score"] is not None
+    assert result["score"] > 50
+    assert any("外資" in r for r in result["reasons"])
+
+
+def test_chips_score_foreign_sell(db_session):
+    """外資 5 日賣超 4 天 → 扣 15 分，score < 50。"""
+    _make_chips(db_session, "C002",
+                foreign_nets=[-5000, -8000, 1000, -6000, -7000],
+                trust_nets=[0, 0, 0, 0, 0])
+    result = calc_chips_score("C002", db_session)
+    assert result["score"] is not None
+    assert result["score"] < 50
+
+
+def test_chips_score_trust_buy(db_session):
+    """投信 5 日買超 3 天 → 加 15 分。"""
+    _make_chips(db_session, "C003",
+                foreign_nets=[0, 0, 0, 0, 0],
+                trust_nets=[2000, -500, 1500, 1000, -200])
+    result = calc_chips_score("C003", db_session)
+    assert result["score"] is not None
+    assert result["score"] > 50
+    assert any("投信" in r for r in result["reasons"])
