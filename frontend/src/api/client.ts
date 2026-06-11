@@ -172,3 +172,51 @@ export const analystRatingsApi = {
   bySymbol: (symbol: string) =>
     api.get<AnalystRatingSummary>(`/analyst-ratings/symbol/${symbol}`).then(r => r.data),
 };
+
+// Supply Chain
+export interface SupplyChainNode {
+  symbol: string;
+  name: string;
+  relation?: string;
+}
+
+export interface SupplyChainData {
+  available: boolean;
+  asset_type?: 'stock' | 'etf';
+  one_liner?: string;
+  tags?: string[];
+  upstream?: SupplyChainNode[];
+  midstream?: SupplyChainNode[];
+  downstream?: SupplyChainNode[];
+  holdings?: SupplyChainNode[];
+  generated_at?: string;
+}
+
+export interface TechnicalScore {
+  score: number | null;
+  reasons: string[];
+  indicators: {
+    k?: number;
+    d?: number;
+    rsi?: number;
+    ma20?: number;
+    ma60?: number;
+  };
+}
+
+export interface ChipsScore {
+  score: number | null;
+  reasons: string[];
+}
+
+export interface StockScores {
+  technical: TechnicalScore;
+  chips: ChipsScore | null;
+}
+
+export const stockScoresApi = {
+  supplyChain: (symbol: string) =>
+    api.get<SupplyChainData>(`/stocks/${symbol}/supply-chain`).then(r => r.data),
+  scores: (symbol: string) =>
+    api.get<StockScores>(`/stocks/${symbol}/scores`).then(r => r.data),
+};
