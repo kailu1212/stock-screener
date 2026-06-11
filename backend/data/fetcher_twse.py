@@ -235,7 +235,7 @@ def fetch_margin_today() -> list[dict]:
     # 用股價資料的最新交易日，避免週六/假日寫入錯誤日期
     try:
         import sqlite3, os
-        db_path = os.getenv("DATABASE_URL", "sqlite:///./stock_screener.db").replace("sqlite:///", "")
+        db_path = os.getenv("DATABASE_URL", "sqlite:////tmp/stock_screener_dev.db").replace("sqlite:///", "")
         conn = sqlite3.connect(db_path)
         row = conn.execute("SELECT MAX(date) FROM stock_prices").fetchone()
         conn.close()

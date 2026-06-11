@@ -1,5 +1,6 @@
 # backend/tests/conftest.py
 import os
+import tempfile
 os.environ["TESTING"] = "1"
 
 import pytest
@@ -9,14 +10,21 @@ from backend.database import Base, get_db
 from backend.main import app
 from fastapi.testclient import TestClient
 
-TEST_DATABASE_URL = "sqlite:///./test_stock_screener.db"
 
 @pytest.fixture(scope="session")
 def test_engine():
-    engine = create_engine(TEST_DATABASE_URL, connect_args={"check_same_thread": False})
+    # tempfile：跑完自動清掉，不會在 cwd 留下鬼 DB
+    fd, path = tempfile.mkstemp(suffix=".db", prefix="test_stock_screener_")
+    os.close(fd)
+    engine = create_engine(f"sqlite:///{path}", connect_args={"check_same_thread": False})
     Base.metadata.create_all(bind=engine)
     yield engine
     Base.metadata.drop_all(bind=engine)
+    engine.dispose()
+    try:
+        os.unlink(path)
+    except OSError:
+        pass
 
 @pytest.fixture
 def db_session(test_engine):

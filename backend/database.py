@@ -3,7 +3,9 @@ from sqlalchemy import create_engine
 from sqlalchemy.orm import DeclarativeBase, sessionmaker
 import os
 
-DATABASE_URL = os.getenv("DATABASE_URL", "sqlite:///./stock_screener.db")
+# 預設用絕對路徑避免 cwd 漂移生出鬼 DB；正式環境靠 docker-compose 注入
+# DATABASE_URL=sqlite:////data/stock_screener.db
+DATABASE_URL = os.getenv("DATABASE_URL", "sqlite:////tmp/stock_screener_dev.db")
 
 engine = create_engine(
     DATABASE_URL,
