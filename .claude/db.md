@@ -209,3 +209,28 @@ SELECT period, revenue, revenue_yoy FROM fundamentals
 WHERE symbol='2330' AND period LIKE '____-__'
 ORDER BY period DESC LIMIT 12;
 ```
+
+### `analyst_ratings`（外資評等）
+
+| 欄位 | 型別 | 說明 |
+|---|---|---|
+| `id` | INTEGER PK | |
+| `rating_date` | DATE NOT NULL | 評等日 |
+| `symbol` | VARCHAR(10) NOT NULL | 股票代號 |
+| `analyst_source` | VARCHAR(20) NOT NULL | 來源（目前固定 `'Factset'`） |
+| `action` | VARCHAR(10) | 升 / 降 / 重申 / 初評；可 NULL（鉅亨網來源常空） |
+| `old_rating` | VARCHAR(20) | 原評等：強力買進 / 買進 / 加碼 / 觀望 / 中立 / 減碼 / 賣出；可 NULL |
+| `new_rating` | VARCHAR(20) | 新評等；同上；可 NULL |
+| `old_target` | FLOAT | 舊目標價 TWD；可 NULL |
+| `new_target` | FLOAT | 新目標價 TWD；可 NULL |
+| `fetched_at` | DATETIME NOT NULL | 抓取時間（UTC） |
+
+**Constraints**：`UNIQUE(rating_date, symbol, analyst_source)`
+
+**Indexes**：`idx_analyst_ratings_date(rating_date DESC)`、`idx_analyst_ratings_symbol(symbol)`
+
+**設計重點**：
+- 事件流 table — 一股可多筆，與 `stocks` 一對多
+- 不存「現價」「漲跌空間」，這些是查詢時 JOIN `stock_prices` 算的衍生值
+- 來源欄保留，未來可加入 MoneyDJ / 個別券商
+- 鉅亨網 ratediff.aspx 為 Factset 聚合，**不顯示個別券商**

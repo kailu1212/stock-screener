@@ -107,6 +107,10 @@ docker compose down -v             # ⚠️ 連 DB 也刪，正式環境絕對�
 - Yahoo Finance / 鉅亨網之類有 TLS/JA3 指紋偵測的網站，用 `curl_cffi` 模擬 Chrome → 參考 `backend/routers/global_market.py::_fetch_yahoo_bars`
 - TWSE / TPEx OpenAPI 直接用 `requests`
 - FinMind 有 600 次/小時上限，要保留 RESERVE=50 額度給其他 jobs
+- 鉅亨網 ratediff.aspx（QFII 評等）：curl_cffi chrome120 即可繞過，每日 1 次 GET 拿
+  到近 7 天 30 筆事件，無分頁、無 viewstate。Parser 在 `backend/data/fetcher_cnyes.py`。
+  若連續 N 天 sync_logs 顯示 `status='skipped' error='empty'`，代表鉅亨網改版，
+  需檢視 HTML 結構並更新 parser column indices。
 
 ## 相關文件
 - Schema：`.claude/db.md`（auto-imported above）
