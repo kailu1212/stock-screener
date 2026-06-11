@@ -4,6 +4,7 @@ import { stocksApi, watchlistApi } from '../api/client';
 import { ChartPanel } from '../components/ChartPanel';
 import { MetricCards } from '../components/MetricCards';
 import { StockEvaluation } from '../components/StockEvaluation';
+import { AnalystRatingsBlock } from '../components/AnalystRatingsBlock';
 import type { StockDetail as StockDetailType, ChartData } from '../types/stock';
 
 class EvalErrorBoundary extends Component<{ children: ReactNode }, { hasError: boolean }> {
@@ -18,7 +19,7 @@ class EvalErrorBoundary extends Component<{ children: ReactNode }, { hasError: b
   }
 }
 
-type MobileTab = 'chart' | 'fundamental' | 'chips' | 'technical' | 'company';
+type MobileTab = 'chart' | 'fundamental' | 'chips' | 'technical' | 'company' | 'analyst';
 
 const MOBILE_TABS: { key: MobileTab; label: string }[] = [
   { key: 'chart',       label: 'K線' },
@@ -26,6 +27,7 @@ const MOBILE_TABS: { key: MobileTab; label: string }[] = [
   { key: 'chips',       label: '籌碼' },
   { key: 'technical',   label: '技術' },
   { key: 'company',     label: '公司' },
+  { key: 'analyst',     label: '外資' },
 ];
 
 export function StockDetail() {
@@ -181,6 +183,9 @@ export function StockDetail() {
             <StockEvaluation stock={stock} />
           </EvalErrorBoundary>
           <MetricCards stock={stock} />
+          <EvalErrorBoundary>
+            <AnalystRatingsBlock symbol={symbol} />
+          </EvalErrorBoundary>
         </div>
       </div>
 
@@ -228,6 +233,12 @@ export function StockDetail() {
           {mobileTab === 'company' && (
             <EvalErrorBoundary>
               <StockEvaluation stock={stock} mobileOnly="company" />
+            </EvalErrorBoundary>
+          )}
+
+          {mobileTab === 'analyst' && (
+            <EvalErrorBoundary>
+              <AnalystRatingsBlock symbol={symbol} />
             </EvalErrorBoundary>
           )}
         </div>
