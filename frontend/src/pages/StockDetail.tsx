@@ -5,6 +5,10 @@ import { ChartPanel } from '../components/ChartPanel';
 import { MetricCards } from '../components/MetricCards';
 import { StockEvaluation } from '../components/StockEvaluation';
 import { AnalystRatingsBlock } from '../components/AnalystRatingsBlock';
+import { SupplyChainPanel } from '../components/stock-detail/SupplyChainPanel';
+import { TechnicalScoreCard } from '../components/stock-detail/TechnicalScoreCard';
+import { ChipsScoreCard } from '../components/stock-detail/ChipsScoreCard';
+import { useStockScores } from '../hooks/useStockScores';
 import type { StockDetail as StockDetailType, ChartData } from '../types/stock';
 
 class EvalErrorBoundary extends Component<{ children: ReactNode }, { hasError: boolean }> {
@@ -19,13 +23,14 @@ class EvalErrorBoundary extends Component<{ children: ReactNode }, { hasError: b
   }
 }
 
-type MobileTab = 'chart' | 'fundamental' | 'chips' | 'technical' | 'company' | 'analyst';
+type MobileTab = 'chart' | 'fundamental' | 'chips' | 'technical' | 'company' | 'analyst' | 'supply';
 
 const MOBILE_TABS: { key: MobileTab; label: string }[] = [
   { key: 'chart',       label: 'K線' },
   { key: 'fundamental', label: '基本面' },
   { key: 'chips',       label: '籌碼' },
   { key: 'technical',   label: '技術' },
+  { key: 'supply',      label: '供應鏈' },
   { key: 'company',     label: '公司' },
   { key: 'analyst',     label: '外資' },
 ];
@@ -41,6 +46,7 @@ export function StockDetail() {
   const [watchlistStatus, setWatchlistStatus] = useState<'idle' | 'adding' | 'added' | 'error'>('idle');
   const [addedToList, setAddedToList] = useState<string | null>(null);
   const [mobileTab, setMobileTab] = useState<MobileTab>('chart');
+  const { data: scores, loading: scoresLoading } = useStockScores(symbol ?? '');
   const [watchLists, setWatchLists] = useState<string[]>([]);
   const [showListPicker, setShowListPicker] = useState(false);
 
@@ -175,14 +181,19 @@ export function StockDetail() {
 
       {/* ── Desktop Layout ── */}
       <div className="hidden md:flex gap-4 p-6">
-        <div className="flex-1 min-w-0">
+        <div className="flex-1 min-w-0 space-y-4">
           {chart && <ChartPanel data={chart} />}
+          {symbol && <SupplyChainPanel symbol={symbol} />}
         </div>
         <div className="w-56 flex-shrink-0 flex flex-col gap-3">
           <EvalErrorBoundary>
             <StockEvaluation stock={stock} />
           </EvalErrorBoundary>
           <MetricCards stock={stock} />
+          <TechnicalScoreCard data={scores?.technical ?? null} loading={scoresLoading} />
+          {scores?.chips !== undefined && (
+            <ChipsScoreCard data={scores.chips} loading={scoresLoading} />
+          )}
           <EvalErrorBoundary>
             <AnalystRatingsBlock symbol={symbol} />
           </EvalErrorBoundary>
@@ -234,6 +245,10 @@ export function StockDetail() {
             <EvalErrorBoundary>
               <StockEvaluation stock={stock} mobileOnly="company" />
             </EvalErrorBoundary>
+          )}
+
+          {mobileTab === 'supply' && symbol && (
+            <SupplyChainPanel symbol={symbol} />
           )}
 
           {mobileTab === 'analyst' && (
