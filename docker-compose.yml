@@ -9,7 +9,6 @@ services:
     environment:
       - DATABASE_URL=sqlite:////data/stock_screener.db
       - FINMIND_TOKEN=${FINMIND_TOKEN}
-      - POLYGON_API_KEY=${POLYGON_API_KEY}
     restart: unless-stopped
 
   frontend:

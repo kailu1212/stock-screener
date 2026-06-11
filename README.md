@@ -22,7 +22,7 @@
 | 族群分類 | TWSE ISIN 公開資料（免費） |
 | 毛利率歷史 | FinMind API（需 token） |
 | 歷史 K 線（MA/KD/RSI） | FinMind API（需 token） |
-| 美股指數 / 半導體 ETF 報價 | Polygon.io API（需 token，免費方案可用） |
+| 美股指數 / 半導體 / 大盤 ETF 報價 | Yahoo Finance API（免費，免 token） |
 | USD/TWD 匯率 | 台灣銀行牌告匯率（免費） |
 | 股息行事曆 | TWSE 公開資料（免費） |
 
@@ -42,10 +42,9 @@ cp .env.example .env
 `.env` 內容：
 ```
 FINMIND_TOKEN=your_token_here
-POLYGON_API_KEY=your_polygon_key_here   # 選填，全球市場備援來源
 ```
 
-> Polygon.io 免費方案每分鐘 5 次，已足夠做備援；不填則只用 Yahoo Finance。
+> 全球市場資料直接走 Yahoo Finance，無需額外申請 API key。
 
 ### 3. 啟動服務
 

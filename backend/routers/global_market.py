@@ -1,12 +1,13 @@
 from datetime import datetime, timezone, timedelta, date
 from fastapi import APIRouter
 import logging
-import os
+import random
 import threading
 import time
 import requests
 import urllib3
 from bs4 import BeautifulSoup
+from curl_cffi import requests as curl_requests
 
 urllib3.disable_warnings(urllib3.exceptions.InsecureRequestWarning)
 
@@ -14,29 +15,29 @@ _logger = logging.getLogger(__name__)
 router = APIRouter(prefix="/global", tags=["global"])
 
 TZ_TAIPEI = timezone(timedelta(hours=8))
-POLYGON_KEY = os.getenv("POLYGON_API_KEY", "")
-POLYGON_BASE = "https://api.polygon.io/v2/aggs"
+YAHOO_CHART_BASE = "https://query1.finance.yahoo.com/v8/finance/chart"
 BOT_FX_URL = "https://rate.bot.com.tw/xrt?Lang=zh-TW"
 
-# 指數用 ETF 代理（Polygon 免費方案不支援 index tickers）
+# Yahoo Finance 直接提供真實指數，無需 ETF 代理
 INDEX_DEFS = [
-    ("SPY",  "S&P 500"),
-    ("QQQ",  "NASDAQ"),
-    ("DIA",  "道瓊"),
+    ("^GSPC", "S&P 500"),
+    ("^IXIC", "NASDAQ"),
+    ("^DJI",  "道瓊"),
 ]
 SEMI_DEFS = [
-    ("SOXX", "費城半導體", False),
+    ("^SOX", "費城半導體", False),
     ("NVDA", "NVDA",       False),
     ("TSM",  "TSM ADR",    True),
     ("QCOM", "高通",       False),
 ]
 
-# 有序 list，確保每次迭代順序固定（避免 set 隨機順序造成不同 symbol 被 rate-limit 截斷）
 _SYMBOLS_ORDERED: list[str] = [s for s, *_ in INDEX_DEFS + SEMI_DEFS]
 
-# Polygon 免費方案 5 calls/min（rolling window）
-# 13s 間隔可確保任意 60s 視窗內不超過 5 次（60/13 ≈ 4.6）
-_POLYGON_INTERVAL = 13.0
+# Yahoo Finance 用 TLS/JA3 指紋偵測 python 客戶端 → 必須用 curl_cffi 模擬瀏覽器握手。
+# 另搭配隨機 jitter（不是固定間隔）+ 429 退避 20-40s。
+_JITTER_RANGE = (0.5, 1.5)
+_RATE_LIMIT_BACKOFF = (20.0, 40.0)
+_MAX_RETRIES = 2
 
 # ── FX cache ──────────────────────────────────────────────────────────
 _fx_cache: dict = {"rate": None, "date": None}
@@ -61,30 +62,41 @@ def _is_snapshot_mode(now: datetime | None = None) -> bool:
     return after_five and before_open
 
 
-def _last_weekdays(n: int) -> list[str]:
-    """回傳最近 n 個工作日日期（不含今天），格式 YYYY-MM-DD。"""
-    result = []
-    d = date.today() - timedelta(days=1)
-    while len(result) < n:
-        if d.weekday() < 5:
-            result.append(str(d))
-        d -= timedelta(days=1)
-    return result
-
-
-def _fetch_symbol_bars(symbol: str, from_date: str, to_date: str, limit: int = 10) -> list[dict]:
-    """抓取單一 symbol 的日線 bars，最新日在前，最多 limit 筆。"""
-    try:
-        url = (
-            f"{POLYGON_BASE}/ticker/{symbol}/range/1/day/{from_date}/{to_date}"
-            f"?adjusted=true&sort=desc&limit={limit}&apiKey={POLYGON_KEY}"
-        )
-        r = requests.get(url, verify=False, timeout=15)
-        r.raise_for_status()
-        return r.json().get("results", [])
-    except Exception as e:
-        _logger.warning("_fetch_symbol_bars(%s) failed: %s", symbol, e)
-        return []
+def _fetch_yahoo_bars(symbol: str, days: int = 14) -> list[dict]:
+    """用 curl_cffi 模擬 Chrome TLS 指紋抓 Yahoo Finance 日線。
+    回傳格式：最新日在前，每筆含 'c' (close)。隨機 jitter + 429 退避重試。"""
+    url = f"{YAHOO_CHART_BASE}/{symbol}?interval=1d&range={days}d"
+    for attempt in range(_MAX_RETRIES + 1):
+        time.sleep(random.uniform(*_JITTER_RANGE))
+        try:
+            r = curl_requests.get(url, impersonate="chrome120", timeout=15)
+            if r.status_code == 429:
+                backoff = random.uniform(*_RATE_LIMIT_BACKOFF)
+                _logger.warning("yahoo 429 for %s, sleeping %.1fs", symbol, backoff)
+                time.sleep(backoff)
+                continue
+            r.raise_for_status()
+            payload = r.json()
+            result = (payload.get("chart") or {}).get("result") or []
+            if not result:
+                _logger.warning("_fetch_yahoo_bars(%s) empty result (attempt %d)", symbol, attempt + 1)
+                continue
+            node = result[0]
+            timestamps = node.get("timestamp") or []
+            quote = ((node.get("indicators") or {}).get("quote") or [{}])[0]
+            closes = quote.get("close") or []
+            bars: list[dict] = []
+            for ts, c in zip(timestamps, closes):
+                if c is None:
+                    continue
+                bars.append({"t": ts * 1000, "c": float(c)})
+            bars.reverse()  # Yahoo 回傳由舊→新，反轉成新→舊對齊 get_bar(idx=0)
+            return bars
+        except Exception as e:
+            _logger.warning("_fetch_yahoo_bars(%s) failed: %s", symbol, e)
+            return []
+    _logger.warning("_fetch_yahoo_bars(%s) exhausted retries", symbol)
+    return []
 
 
 def _fetch_fx_rate() -> float | None:
@@ -152,21 +164,12 @@ def _get_tsm_twd_prices(n: int = 6) -> list[float]:
 
 
 def _build_live_data(snapshot_mode: bool = False) -> dict:
-    """呼叫 Polygon.io 組裝完整 snapshot dict。
-    每次 fetch 間隔 _POLYGON_INTERVAL 秒，確保不超過免費方案 5 calls/min 限制。
-    """
+    """循序呼叫 Yahoo Finance 組裝完整 snapshot dict（jitter 由 _fetch_yahoo_bars 內部處理）。"""
     fx, fx_stale = _get_fx()
 
-    # 日期範圍：往前 14 個日曆天，足以涵蓋 6 個交易日（含假日緩衝）
-    to_date   = str(date.today() - timedelta(days=1))
-    from_date = str(date.today() - timedelta(days=14))
-
     symbol_bars: dict[str, list[dict]] = {}
-    for i, sym in enumerate(_SYMBOLS_ORDERED):
-        if i > 0:
-            time.sleep(_POLYGON_INTERVAL)
-        symbol_bars[sym] = _fetch_symbol_bars(sym, from_date, to_date, limit=6)
-        _logger.info("fetched %s (%d/%d)", sym, i + 1, len(_SYMBOLS_ORDERED))
+    for sym in _SYMBOLS_ORDERED:
+        symbol_bars[sym] = _fetch_yahoo_bars(sym, days=14)
 
     def get_bar(sym: str, idx: int) -> dict:
         bars = symbol_bars.get(sym, [])
@@ -278,16 +281,13 @@ def get_snapshot() -> dict:
     cache_age  = now - _live_cache["ts"]
 
     if cache_data is not None and cache_age < LIVE_CACHE_TTL:
-        # 快取新鮮，直接回傳
         return cache_data
 
-    # 快取過期或為空：觸發背景更新（若尚未在更新中）
     if not _live_cache_refreshing:
         _live_cache_refreshing = True
         threading.Thread(target=_refresh_live_in_background, daemon=True).start()
         _logger.info("triggered background live cache refresh")
 
-    # 有舊快取就先吐舊的；完全冷啟動就回傳空結構讓前端顯示 loading
     return cache_data if cache_data is not None else _empty_snapshot()
 
 
