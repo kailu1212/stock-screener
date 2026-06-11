@@ -12,6 +12,7 @@ from backend.data.sync import (
     sync_otc_revenue_monthly, needs_otc_revenue_backfill,
     sync_calendar,
     sync_analyst_ratings,
+    sync_analyst_ratings_history,
 )
 
 _scheduler = BackgroundScheduler(timezone="Asia/Taipei")
@@ -77,8 +78,8 @@ def check_and_catchup():
         threading.Thread(target=_run_catchup, daemon=True).start()
     if _calendar_needs_sync():
         threading.Thread(target=_run_sync_calendar, daemon=True).start()
-    if _analyst_ratings_empty():
-        threading.Thread(target=_run_analyst_ratings, daemon=True).start()
+    if _analyst_ratings_needs_backfill():
+        threading.Thread(target=_run_analyst_ratings_history, daemon=True).start()
 
 def _run_daily():
     """每個交易日收盤後：股價 → 三大法人 → PE/殖利率/PB → 月營收YoY → 季報"""
@@ -119,11 +120,31 @@ def _run_analyst_ratings():
         db.close()
 
 
-def _analyst_ratings_empty() -> bool:
+def _run_analyst_ratings_history():
+    """啟動時一次性 90 天回填，完成後 scheduler 切回每日 GET 同步。"""
+    db = SessionLocal()
+    try:
+        sync_analyst_ratings_history(db, days=90)
+    finally:
+        db.close()
+
+
+def _analyst_ratings_needs_backfill() -> bool:
+    """Return True if the history backfill has never succeeded.
+
+    Runs once on first boot (or after DB wipe). Subsequent restarts skip it
+    because sync_logs will have a 'analyst_ratings_history' success entry.
+    """
     from sqlalchemy import text as sa_text
     with engine.connect() as conn:
         n = conn.execute(sa_text("SELECT COUNT(*) FROM analyst_ratings")).scalar() or 0
-    return n == 0
+        if n == 0:
+            return True
+        done = conn.execute(sa_text(
+            "SELECT COUNT(*) FROM sync_logs "
+            "WHERE sync_type='analyst_ratings_history' AND status='success'"
+        )).scalar() or 0
+    return done == 0
 
 
 def _run_gross_margin_backfill():

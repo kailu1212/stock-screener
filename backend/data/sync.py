@@ -4,7 +4,7 @@ from datetime import datetime, date, timedelta
 from sqlalchemy.orm import Session
 from sqlalchemy.dialects.sqlite import insert
 from backend.models import Stock, StockPrice, Chip, Fundamental, SyncLog
-from backend.data.fetcher_cnyes import fetch_analyst_ratings
+from backend.data.fetcher_cnyes import fetch_analyst_ratings, fetch_analyst_ratings_range
 from backend.data.fetcher_twse import (
     fetch_all_prices_today,
     fetch_otc_prices_today,
@@ -976,4 +976,41 @@ def sync_analyst_ratings(db: Session) -> int:
     except Exception as e:
         db.rollback()
         _log(db, "analyst_ratings", "failed", error=str(e), started_at=started)
+        return 0
+
+
+def sync_analyst_ratings_history(db: Session, days: int = 90) -> int:
+    """90 天歷史回填：POST 帶日期區間 + 翻頁，全量 upsert 進 analyst_ratings。
+
+    一次性呼叫，供 scheduler 啟動時 analyst_ratings 表為空時使用。
+    """
+    from backend.models import AnalystRating
+
+    started = datetime.utcnow()
+    try:
+        end = date.today()
+        start = end - timedelta(days=days)
+        records = fetch_analyst_ratings_range(start, end)
+        if not records:
+            _log(db, "analyst_ratings_history", "skipped", 0,
+                 error="empty (parser returned nothing)", started_at=started)
+            return 0
+        count = 0
+        now = datetime.utcnow()
+        for r in records:
+            payload = {**r, "fetched_at": now}
+            stmt = insert(AnalystRating).values(**payload)
+            stmt = stmt.on_conflict_do_update(
+                index_elements=["rating_date", "symbol", "analyst_source"],
+                set_={k: v for k, v in payload.items()
+                      if k not in ("rating_date", "symbol", "analyst_source")},
+            )
+            db.execute(stmt)
+            count += 1
+        db.commit()
+        _log(db, "analyst_ratings_history", "success", count, started_at=started)
+        return count
+    except Exception as e:
+        db.rollback()
+        _log(db, "analyst_ratings_history", "failed", error=str(e), started_at=started)
         return 0

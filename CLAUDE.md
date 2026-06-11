@@ -1,8 +1,12 @@
 # 專案開發須知（stock-screener）
 
+## 語言
+
+所有回應一律使用**繁體中文**。
+
 ## 資料庫
 
-Schema 文件：@.claude/db.md — 動 DB / 寫 SQL / 設計新 table 前必讀。
+Schema 文件：@.claude/context/db.md — 動 DB / 寫 SQL / 設計新 table 前必讀。
 
 ### DB 位置
 - **正式環境**：docker volume `sqlite_data` → 容器內路徑 `/data/stock_screener.db`
@@ -28,7 +32,7 @@ sqlite3 ./local_snapshot.db
 ```
 
 ### 動 DB 規則
-- 改 schema **同時更新** `backend/models.py` 與 `.claude/db.md`
+- 改 schema **同時更新** `backend/models.py` 與 `.claude/context/db.md`
 - 新增 table 遵守既有慣例：時序資料用獨立 table + `UniqueConstraint(symbol, date/period)`；單筆 metadata 才放主檔
 - 開發環境 default DB 路徑統一用 `/tmp/stock_screener_dev.db`（避免 cwd 漂移生出鬼檔）；test DB 用 tempfile
 
@@ -107,12 +111,15 @@ docker compose down -v             # ⚠️ 連 DB 也刪，正式環境絕對�
 - Yahoo Finance / 鉅亨網之類有 TLS/JA3 指紋偵測的網站，用 `curl_cffi` 模擬 Chrome → 參考 `backend/routers/global_market.py::_fetch_yahoo_bars`
 - TWSE / TPEx OpenAPI 直接用 `requests`
 - FinMind 有 600 次/小時上限，要保留 RESERVE=50 額度給其他 jobs
-- 鉅亨網 ratediff.aspx（QFII 評等）：curl_cffi chrome120 即可繞過，每日 1 次 GET 拿
-  到近 7 天 30 筆事件，無分頁、無 viewstate。Parser 在 `backend/data/fetcher_cnyes.py`。
+- 鉅亨網 ratediff.aspx（QFII 評等）：curl_cffi chrome120 可繞 TLS/JA3。
+  頁面為 ASP.NET WebForms POST，有 `__VIEWSTATE`，支援日期區間與分頁（每頁 30 筆）。
+  每日 18:00 做一次 GET（近 7 天 ~30 筆）；啟動時若未做過歷史回填，自動 POST 抓 90 天。
+  Parser 在 `backend/data/fetcher_cnyes.py`；詳細 form fields 見 `.claude/context/external-api.md`。
   若連續 N 天 sync_logs 顯示 `status='skipped' error='empty'`，代表鉅亨網改版，
   需檢視 HTML 結構並更新 parser column indices。
 
 ## 相關文件
-- Schema：`.claude/db.md`（auto-imported above）
+- Schema：@.claude/context/db.md
+- 外部 API：@.claude/context/external-api.md
 - Specs：`docs/superpowers/specs/`
 - Plans：`docs/superpowers/plans/`
