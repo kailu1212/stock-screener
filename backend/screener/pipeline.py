@@ -1,5 +1,6 @@
 from pydantic import BaseModel
 from typing import Optional
+from sqlalchemy.orm import Session
 from backend.screener.scoring import calc_quality_score, calc_activity_score
 
 
@@ -46,6 +47,9 @@ class ScreenerParams(BaseModel):
     min_avg_volume: float = 0.0                 # 日均量下限（張，0=不限）
     min_volume_ratio_20d: float = 0.0           # 量比下限（今日/20日均，0=不限）
 
+    # 概念股 tag 反查（AND 邏輯，空清單 = 不限）
+    tags: list[str] = []
+
 
 def _passes_num(value, threshold, mode: str = "gte") -> bool:
     """value 為 None 時直接放行；threshold 為哨兵值（≤-9000 or ≥9000）時直接放行。"""
@@ -60,7 +64,7 @@ def _passes_num(value, threshold, mode: str = "gte") -> bool:
     return value <= threshold
 
 
-def run_pipeline(stocks: list[dict], params: ScreenerParams) -> dict:
+def run_pipeline(stocks: list[dict], params: ScreenerParams, db: Session | None = None) -> dict:
     # 市場前置篩選
     if params.markets:
         market_set = set(params.markets)
@@ -174,7 +178,7 @@ def run_pipeline(stocks: list[dict], params: ScreenerParams) -> dict:
         if rsi is not None:
             if rsi < params.min_rsi or rsi > params.max_rsi:
                 continue
-        # 日均量 & 量比
+            # 日均量 & 量比
         if params.min_avg_volume > 0:
             avol = s.get("avg_volume_20d")
             if avol is not None and avol < params.min_avg_volume:
@@ -184,6 +188,23 @@ def run_pipeline(stocks: list[dict], params: ScreenerParams) -> dict:
             if vr20 is not None and vr20 < params.min_volume_ratio_20d:
                 continue
         step3.append(s)
+
+    # Tag 反查（AND 邏輯）
+    if params.tags and db is not None:
+        from sqlalchemy import text as sa_text
+        placeholders = ",".join(f"'{t}'" for t in params.tags)
+        count = len(params.tags)
+        matched = {
+            row[0]
+            for row in db.execute(
+                sa_text(
+                    f"SELECT symbol FROM stock_tags "
+                    f"WHERE tag IN ({placeholders}) "
+                    f"GROUP BY symbol HAVING COUNT(tag) = {count}"
+                )
+            ).fetchall()
+        }
+        step3 = [s for s in step3 if s["symbol"] in matched]
 
     # 計算兩個分數
     for s in step3:

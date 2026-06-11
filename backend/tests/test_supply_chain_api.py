@@ -93,3 +93,39 @@ def test_scores_both_for_stock(client, seeded):
     data = resp.json()
     assert "technical" in data
     assert "chips" in data
+
+
+from backend.models import StockTag
+from backend.screener.pipeline import ScreenerParams, run_pipeline
+
+
+def test_screener_tags_filter(db_session):
+    """tags 篩選：AND 邏輯，兩個 tag 都有才回傳。"""
+    db_session.query(StockTag).filter(
+        StockTag.symbol.in_(["2330", "2454"])
+    ).delete(synchronize_session=False)
+    db_session.flush()
+    db_session.add_all([
+        StockTag(symbol="2330", tag="AI 晶片"),
+        StockTag(symbol="2330", tag="晶圓代工"),
+        StockTag(symbol="2454", tag="AI 晶片"),
+    ])
+    db_session.flush()
+
+    stocks = [
+        {"symbol": "2330", "name": "台積電"},
+        {"symbol": "2454", "name": "聯發科"},
+    ]
+    params = ScreenerParams(tags=["AI 晶片", "晶圓代工"])
+    result = run_pipeline(stocks, params, db_session)
+    symbols = [r["symbol"] for r in result["results"]]
+    assert "2330" in symbols
+    assert "2454" not in symbols
+
+
+def test_screener_no_tags_returns_all(db_session):
+    """未指定 tags 不過濾。"""
+    stocks = [{"symbol": "2330", "name": "台積電"}, {"symbol": "2454", "name": "聯發科"}]
+    params = ScreenerParams()
+    result = run_pipeline(stocks, params, db_session)
+    assert len(result["results"]) == 2

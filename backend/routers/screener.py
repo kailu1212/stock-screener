@@ -187,4 +187,4 @@ def run_screener(params: ScreenerParams, db: Session = Depends(get_db)):
             "foreign_net_20d_avg":  foreign_net_20d_avg,
         })
 
-    return run_pipeline(all_data, params)
+    return run_pipeline(all_data, params, db)
