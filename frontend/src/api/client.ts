@@ -117,3 +117,58 @@ export interface GlobalSnapshot {
 export const globalApi = {
   snapshot: () => api.get<GlobalSnapshot>('/global/snapshot').then(r => r.data),
 };
+
+export interface AnalystRating {
+  rating_date: string;            // YYYY-MM-DD
+  symbol: string;
+  name: string;
+  analyst_source: string;
+  action: string | null;
+  old_rating: string | null;
+  new_rating: string | null;
+  old_target: number | null;
+  new_target: number | null;
+  current_price: number | null;
+  upside_pct: number | null;
+}
+
+export interface AnalystRatingListResponse {
+  rows: AnalystRating[];
+  total: number;
+  summary: {
+    upgrades: number;
+    downgrades: number;
+    reaffirms: number;
+    initiations: number;
+    avg_upside_pct: number | null;
+  };
+  as_of: string | null;
+}
+
+export interface AnalystRatingSummary {
+  symbol: string;
+  name: string;
+  ratings: AnalystRating[];
+  summary: {
+    total_events_180d: number;
+    upgrades_180d: number;
+    downgrades_180d: number;
+    reaffirms_180d: number;
+    initiations_180d: number;
+    latest_target: number | null;
+    latest_target_date: string | null;
+  };
+}
+
+export const analystRatingsApi = {
+  list: (params: {
+    days?: number;
+    action?: string;
+    new_rating?: string;
+    min_upside?: number;
+    limit?: number;
+  }) =>
+    api.get<AnalystRatingListResponse>('/analyst-ratings', { params }).then(r => r.data),
+  bySymbol: (symbol: string) =>
+    api.get<AnalystRatingSummary>(`/analyst-ratings/symbol/${symbol}`).then(r => r.data),
+};
