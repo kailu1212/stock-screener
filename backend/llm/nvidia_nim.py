@@ -92,6 +92,40 @@ ETF_SYSTEM_PROMPT = """你是台股 ETF 分析師。針對給定的 ETF 代碼�
 - holdings 為 Top 10 成分股，必須是台股上市櫃公司
 - 只輸出 JSON，不要 markdown 圍欄"""
 
+SUMMARY_SYSTEM_PROMPT = """你正在分析台股個股的競爭力、投資邏輯與風險。
+
+【輸出格式】
+嚴格 JSON，不得有 markdown 圍欄：
+{
+  "competitive_advantage": "<50-120 字>",
+  "investment_thesis": "<50-120 字>",
+  "risk_factor": "<50-120 字>"
+}
+
+【禁止事項】
+1. 猜測具體客戶名單（如「主要客戶為台積電」）
+2. 猜測具體供應商名單
+3. 猜測具體訂單數字、市占率百分比
+4. 使用情緒性／無資訊量字眼：
+   「受惠」「成長動能強」「看好」「值得期待」「未來可期」「亮眼」
+5. 使用抽象形容詞而沒有具體描述：
+   「領先同業」「市場領導者」「龍頭」「具競爭優勢」
+   「產業趨勢向上」「需求強勁」「前景樂觀」「持續成長」
+6. 出現股價預測、目標價、推薦買賣建議
+
+【要求事項】
+1. 必須描述具體產品、技術、製程或應用場景
+   ❌ 「具競爭優勢」
+   ✅ 「液冷散熱模組可整合 CDU 系統」
+   ❌ 「市場領導者」
+   ✅ 「先進製程 3nm 量產，HBM3e 封裝產能規模化」
+2. 必須提及具體產業環節或應用場景
+3. 若無法基於 input 確認該欄位內容，輸出 null
+4. 不得為了填滿欄位而推測：風險因素若資訊不足，不得寫
+   「市場競爭激烈」「景氣循環風險」等通用廢話，直接輸出 null
+5. 寧缺勿濫——不寫廢話比寫得多重要
+"""
+
 
 class TokenBucket:
     """40 req/min → 每 1.5 秒發一個請求。"""
@@ -157,3 +191,64 @@ def call_nvidia_nim(symbol: str, name: str, is_etf: bool, industry: str | None =
         raise ValueError(f"ETF 回傳 JSON 缺少 one_liner，實際 keys: {list(data.keys())}")
 
     return data
+
+
+def call_nvidia_nim_summary(facts: dict) -> dict:
+    """L2 AI 摘要：呼叫 NVIDIA NIM 生成 3 欄分析（competitive_advantage / investment_thesis / risk_factor）。
+
+    facts: 由 backend.llm.facts.gather_facts() 提供的事實層 dict。
+    回傳：{competitive_advantage|None, investment_thesis|None, risk_factor|None}
+
+    Raises:
+        ValueError: API Key 未設定 / LLM 回傳空內容 / 缺欄位
+        requests.HTTPError: HTTP 非 2xx
+        json.JSONDecodeError: 回傳無法解析為 JSON
+    """
+    if not _API_KEY:
+        raise ValueError("NVIDIA_API_KEY 未設定")
+
+    user_content = (
+        "請分析以下台股個股，輸出 JSON：\n"
+        + json.dumps(facts, ensure_ascii=False)
+    )
+    resp = requests.post(
+        f"{_BASE_URL}/chat/completions",
+        headers={
+            "Authorization": f"Bearer {_API_KEY}",
+            "Content-Type": "application/json",
+        },
+        json={
+            "model": _MODEL,
+            "messages": [
+                {"role": "system", "content": SUMMARY_SYSTEM_PROMPT},
+                {"role": "user", "content": user_content},
+            ],
+            "temperature": 0.2,
+            "max_tokens": 1024,
+        },
+        timeout=(15, 90),
+    )
+    resp.raise_for_status()
+    msg = resp.json()["choices"][0]["message"]
+    content = (msg.get("content") or "").strip()
+    if not content:
+        content = (msg.get("reasoning_content") or "").strip()
+    if not content:
+        raise ValueError(f"LLM 回傳空內容，raw message keys: {list(msg.keys())}")
+
+    if content.startswith("```"):
+        content = content.split("```")[1]
+        if content.startswith("json"):
+            content = content[4:]
+        content = content.strip()
+
+    data = json.loads(content)
+
+    out = {}
+    for key in ("competitive_advantage", "investment_thesis", "risk_factor"):
+        val = data.get(key)
+        if val is None or val == "" or val == "null":
+            out[key] = None
+        else:
+            out[key] = str(val).strip()
+    return out
