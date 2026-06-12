@@ -1,4 +1,4 @@
-import React, { useEffect, useState, Component, type ReactNode } from 'react';
+import React, { useEffect, useState, useRef, Component, type ReactNode } from 'react';
 import { useParams, useNavigate, useLocation } from 'react-router-dom';
 import { stocksApi, watchlistApi } from '../api/client';
 import { ChartPanel } from '../components/ChartPanel';
@@ -9,6 +9,8 @@ import { SupplyChainPanel } from '../components/stock-detail/SupplyChainPanel';
 import { TechnicalScoreCard } from '../components/stock-detail/TechnicalScoreCard';
 import { ChipsScoreCard } from '../components/stock-detail/ChipsScoreCard';
 import { useStockScores } from '../hooks/useStockScores';
+import { SectorRSCard } from '../components/stock-detail/SectorRSCard';
+import { useSectorRS } from '../hooks/useSectorRS';
 import type { StockDetail as StockDetailType, ChartData } from '../types/stock';
 
 class EvalErrorBoundary extends Component<{ children: ReactNode }, { hasError: boolean }> {
@@ -49,6 +51,12 @@ export function StockDetail() {
   const { data: scores, loading: scoresLoading } = useStockScores(symbol ?? '');
   const [watchLists, setWatchLists] = useState<string[]>([]);
   const [showListPicker, setShowListPicker] = useState(false);
+  const [activeSection, setActiveSection] = useState<'industry' | 'quant' | 'ratings' | 'company' | null>(null);
+  const leftColRef = useRef<HTMLDivElement>(null);
+  const middleColRef = useRef<HTMLDivElement>(null);
+  const rightColRef = useRef<HTMLDivElement>(null);
+  const companySectionRef = useRef<HTMLDivElement>(null);
+  const { data: sectorRSData, loading: sectorRSLoading } = useSectorRS(symbol ?? '');
 
   useEffect(() => {
     if (!symbol) return;
@@ -82,6 +90,18 @@ export function StockDetail() {
       setWatchlistStatus('error');
       setTimeout(() => setWatchlistStatus('idle'), 1500);
     }
+  };
+
+  const ANCHOR_REFS = {
+    industry: middleColRef,
+    quant: leftColRef,
+    ratings: rightColRef,
+    company: companySectionRef,
+  } as const;
+
+  const handleAnchorClick = (key: 'industry' | 'quant' | 'ratings' | 'company') => {
+    setActiveSection(key);
+    ANCHOR_REFS[key].current?.scrollIntoView({ behavior: 'smooth', block: 'start' });
   };
 
   if (loading) return <div className="flex-1 p-6 text-gray-400 text-center pt-20">載入中...</div>;
@@ -180,23 +200,118 @@ export function StockDetail() {
       </div>
 
       {/* ── Desktop Layout ── */}
-      <div className="hidden md:flex gap-4 p-6">
-        <div className="flex-1 min-w-0 space-y-4">
+      <div className="hidden md:block">
+
+        {/* K 線圖（全寬） */}
+        <div className="px-6 pt-4">
           {chart && <ChartPanel data={chart} />}
-          {symbol && <SupplyChainPanel symbol={symbol} />}
         </div>
-        <div className="w-56 flex-shrink-0 flex flex-col gap-3">
-          <EvalErrorBoundary>
-            <StockEvaluation stock={stock} />
-          </EvalErrorBoundary>
-          <MetricCards stock={stock} />
-          <TechnicalScoreCard data={scores?.technical ?? null} loading={scoresLoading} />
-          {scores?.chips !== undefined && (
-            <ChipsScoreCard data={scores.chips} loading={scoresLoading} />
-          )}
-          <EvalErrorBoundary>
-            <AnalystRatingsBlock symbol={symbol} />
-          </EvalErrorBoundary>
+
+        {/* Anchor Tabs (sticky) */}
+        <div className="sticky top-0 z-40 bg-[#0f0f1e] border-b border-[#2a2a4a] flex gap-1 px-6 py-1.5">
+          {([
+            { key: 'industry', label: '🗺 產業地圖' },
+            { key: 'quant',    label: '📊 量化分析' },
+            { key: 'ratings',  label: '📋 外資評等' },
+            { key: 'company',  label: '📄 公司資訊' },
+          ] as const).map(tab => (
+            <button
+              key={tab.key}
+              onClick={() => handleAnchorClick(tab.key)}
+              className={`text-xs px-3 py-1.5 rounded transition-colors ${
+                activeSection === tab.key
+                  ? 'bg-[#2a2a4a] text-[#7c83fd] font-semibold'
+                  : 'text-gray-500 hover:text-gray-300'
+              }`}
+            >
+              {tab.label}
+            </button>
+          ))}
+        </div>
+
+        {/* 三欄 Grid */}
+        <div
+          className="grid px-6 py-4 gap-4 items-start"
+          style={{ gridTemplateColumns: '188px 1fr 208px' }}
+        >
+          {/* 左欄：量化評分 */}
+          <div
+            ref={leftColRef}
+            className={`flex flex-col gap-3 transition-all rounded-xl ${
+              activeSection === 'quant' ? 'ring-2 ring-[#7c83fd] ring-opacity-60 p-1' : ''
+            }`}
+          >
+            <TechnicalScoreCard data={scores?.technical ?? null} loading={scoresLoading} />
+            {scores?.chips !== undefined && (
+              <ChipsScoreCard data={scores.chips} loading={scoresLoading} />
+            )}
+          </div>
+
+          {/* 中欄：產業供應鏈 */}
+          <div
+            ref={middleColRef}
+            className={`min-w-0 transition-all rounded-xl ${
+              activeSection === 'industry' ? 'ring-2 ring-[#7c83fd] ring-opacity-60 p-1' : ''
+            }`}
+          >
+            {symbol && <SupplyChainPanel symbol={symbol} stockName={stock?.name} />}
+          </div>
+
+          {/* 右欄：族群 RS + 外資評等 */}
+          <div
+            ref={rightColRef}
+            className={`flex flex-col gap-3 transition-all rounded-xl ${
+              activeSection === 'ratings' ? 'ring-2 ring-[#7c83fd] ring-opacity-60 p-1' : ''
+            }`}
+          >
+            <SectorRSCard data={sectorRSData} loading={sectorRSLoading} />
+            <EvalErrorBoundary>
+              <AnalystRatingsBlock symbol={symbol} singleRow />
+            </EvalErrorBoundary>
+          </div>
+        </div>
+
+        {/* 公司資訊 Section */}
+        <div
+          ref={companySectionRef}
+          className={`px-6 pb-6 transition-all ${
+            activeSection === 'company' ? 'ring-2 ring-[#7c83fd] ring-opacity-60 mx-6 mb-6 rounded-xl p-2' : ''
+          }`}
+        >
+          <div className="text-xs font-semibold text-gray-500 mb-3 uppercase tracking-wide">公司資訊</div>
+          <div className="grid gap-3" style={{ gridTemplateColumns: 'repeat(4, 1fr)' }}>
+            {/* 品質評分 */}
+            <div className="bg-[#1a1a2e] rounded-xl p-4">
+              <div className="text-xs text-gray-500 mb-1">品質評分</div>
+              <div className="text-2xl font-bold text-[#7c83fd]">
+                {stock.quality_score != null ? stock.quality_score : '—'}
+              </div>
+            </div>
+            {/* 基本面 */}
+            <div className="bg-[#1a1a2e] rounded-xl p-4 space-y-1">
+              <div className="text-xs text-gray-500 mb-1">基本面</div>
+              <div className="text-xs text-gray-400">EPS(TTM) <span className="text-white">{(stock as any).eps_ttm != null ? (stock as any).eps_ttm : '—'}</span></div>
+              <div className="text-xs text-gray-400">本益比 <span className="text-white">{stock.pe != null ? stock.pe.toFixed(1) : '—'}</span></div>
+              <div className="text-xs text-gray-400">PB 比 <span className="text-white">{stock.pb_ratio != null ? stock.pb_ratio.toFixed(2) : '—'}</span></div>
+              <div className="text-xs text-gray-400">殖利率 <span className="text-white">{stock.dividend_yield != null ? stock.dividend_yield.toFixed(2) + '%' : '—'}</span></div>
+            </div>
+            {/* 財務 */}
+            <div className="bg-[#1a1a2e] rounded-xl p-4 space-y-1">
+              <div className="text-xs text-gray-500 mb-1">財務</div>
+              <div className="text-xs text-gray-400">毛利率 <span className="text-white">{stock.gross_margin != null ? stock.gross_margin.toFixed(1) + '%' : '—'}</span></div>
+              <div className="text-xs text-gray-400">YoY 營收 <span className="text-white">{stock.revenue_yoy != null ? (stock.revenue_yoy > 0 ? '+' : '') + stock.revenue_yoy.toFixed(1) + '%' : '—'}</span></div>
+              <div className="text-xs text-gray-400">營業利益率 <span className="text-white">{(stock as any).op_margin != null ? (stock as any).op_margin.toFixed(1) + '%' : '—'}</span></div>
+              <div className="text-xs text-gray-400">淨利率 <span className="text-white">{(stock as any).net_margin != null ? (stock as any).net_margin.toFixed(1) + '%' : '—'}</span></div>
+            </div>
+            {/* 公司 */}
+            <div className="bg-[#1a1a2e] rounded-xl p-4 space-y-1">
+              <div className="text-xs text-gray-500 mb-1">公司</div>
+              <div className="text-xs text-gray-400">產業 <span className="text-white">{stock.industry ?? '—'}</span></div>
+              <div className="text-xs text-gray-400">市場 <span className="text-white">{stock.market ?? '—'}</span></div>
+              <div className="text-xs text-gray-400">上市日 <span className="text-white">{stock.listing_date ?? '—'}</span></div>
+              <div className="text-xs text-gray-400">實收資本 <span className="text-white">{stock.paid_capital != null ? (stock.paid_capital / 100000000).toFixed(1) + ' 億' : '—'}</span></div>
+            </div>
+          </div>
         </div>
       </div>
 
@@ -248,7 +363,7 @@ export function StockDetail() {
           )}
 
           {mobileTab === 'supply' && symbol && (
-            <SupplyChainPanel symbol={symbol} />
+            <SupplyChainPanel symbol={symbol} stockName={stock?.name} />
           )}
 
           {mobileTab === 'analyst' && (

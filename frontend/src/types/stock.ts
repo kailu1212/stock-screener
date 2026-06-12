@@ -67,6 +67,7 @@ export interface ScreenerParams {
   institutional_signal_any: boolean;
   min_avg_volume: number;
   min_volume_ratio_20d: number;
+  tags?: string[];
 }
 
 export interface WatchlistItem {
