@@ -185,8 +185,26 @@ def get_stock_chart(symbol: str, days: int = 60, db: Session = Depends(get_db)):
 
 @router.get("/{symbol}/supply-chain")
 def get_supply_chain(symbol: str, db: Session = Depends(get_db)):
-    """讀取預生成的 AI 供應鏈內容，read-time 不打 LLM。"""
+    """讀取預生成的 AI 摘要與供應鏈推測。L2 欄位缺漏時觸發 background fill。"""
+    from backend.llm.on_demand import trigger_fill
+
+    stock = db.query(Stock).filter_by(symbol=symbol).first()
     record = db.query(StockSupplyChain).filter_by(symbol=symbol).first()
+
+    needs_fill = (
+        stock is not None
+        and not stock.is_etf
+        and (
+            record is None
+            or record.generated_at is None
+            or record.competitive_advantage is None
+            or record.investment_thesis is None
+            or record.risk_factor is None
+        )
+    )
+    if needs_fill:
+        trigger_fill(symbol)
+
     if not record:
         return {"available": False}
     return {
@@ -198,7 +216,10 @@ def get_supply_chain(symbol: str, db: Session = Depends(get_db)):
         "midstream": record.midstream,
         "downstream": record.downstream,
         "holdings": record.holdings,
-        "generated_at": record.generated_at.isoformat(),
+        "competitive_advantage": record.competitive_advantage,
+        "investment_thesis": record.investment_thesis,
+        "risk_factor": record.risk_factor,
+        "generated_at": record.generated_at.isoformat() if record.generated_at else None,
     }
 
 

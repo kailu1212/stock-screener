@@ -36,6 +36,9 @@ def seeded(db_session):
         midstream=[{"symbol": "2303", "name": "聯電", "relation": "同業競爭"}],
         downstream=[{"symbol": "2454", "name": "聯發科", "relation": "客戶/AP"}],
         holdings=None,
+        competitive_advantage="先進製程 3nm 量產，HBM3e 封裝產能規模化。",
+        investment_thesis="AI 加速器外包需求帶動先進製程稼動率。",
+        risk_factor="地緣政治可能影響海外建廠時程。",
         generated_at=datetime.utcnow(),
         model_version="qwen3.5-122b-a10b",
     ))
@@ -77,6 +80,44 @@ def test_supply_chain_not_found(client, seeded):
     resp = client.get("/stocks/9999/supply-chain")
     assert resp.status_code == 200
     assert resp.json()["available"] is False
+
+
+def test_supply_chain_returns_new_l2_fields(client, seeded):
+    resp = client.get("/stocks/2330/supply-chain")
+    assert resp.status_code == 200
+    data = resp.json()
+    assert data["competitive_advantage"].startswith("先進製程")
+    assert data["investment_thesis"].startswith("AI")
+    assert data["risk_factor"].startswith("地緣政治")
+
+
+def test_supply_chain_triggers_fill_when_l2_missing(client, db_session, monkeypatch):
+    from datetime import datetime
+    from backend.models import Stock, StockSupplyChain
+    from backend.llm import on_demand
+
+    db_session.query(StockSupplyChain).filter_by(symbol="3017").delete()
+    db_session.query(Stock).filter_by(symbol="3017").delete()
+    db_session.add(Stock(symbol="3017", name="奇鋐", industry="電子零組件"))
+    db_session.add(StockSupplyChain(
+        symbol="3017", asset_type="stock", tags=["AI Server"],
+        generated_at=datetime.utcnow(), model_version="qwen/qwen3.5-122b-a10b",
+    ))
+    db_session.flush()
+
+    called = []
+    monkeypatch.setattr(on_demand, "trigger_fill", lambda s: called.append(s))
+    # 也要 patch router 內的 import：
+    from backend.routers import stocks as stocks_router
+    monkeypatch.setattr(
+        "backend.llm.on_demand.trigger_fill",
+        lambda s: called.append(s),
+    )
+
+    resp = client.get("/stocks/3017/supply-chain")
+    assert resp.status_code == 200
+    assert resp.json()["competitive_advantage"] is None
+    assert called == ["3017"]
 
 
 def test_scores_technical_only_for_etf(client, seeded):
