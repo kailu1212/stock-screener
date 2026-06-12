@@ -202,6 +202,20 @@ def _process_stock(
     rate_limiter: RateLimiter,
 ) -> dict:
     """Worker 函式：rate limit → API 呼叫 → 驗證。不碰 DB。"""
+    # Gather facts 一次，給 L3 + L2 兩個 call 共用
+    sc_facts = None
+    if not stock.is_etf:
+        try:
+            from backend.llm.facts import gather_facts
+            from backend.database import SessionLocal
+            _db = SessionLocal()
+            try:
+                sc_facts = gather_facts(_db, stock.symbol)
+            finally:
+                _db.close()
+        except Exception as e:
+            logger.warning("gather_facts failed for %s: %s", stock.symbol, e)
+
     # 429 退避重試（最多 2 次），每次重試都重走 rate limiter 避免爆發
     for attempt in range(3):
         rate_limiter.wait()
@@ -210,6 +224,7 @@ def _process_stock(
                 stock.symbol, stock.name,
                 is_etf=stock.is_etf,
                 industry=stock.industry if not stock.is_etf else None,
+                facts=sc_facts,
             )
             break
         except Exception as e:
@@ -235,24 +250,21 @@ def _process_stock(
         result["downstream"] = validate_nodes(result.get("downstream"), stock.symbol, valid_symbols, "downstream")
         result = strip_foundry_from_non_ic(result, stock.symbol, stock.industry)
 
-        # L2 摘要 3 欄（失敗不擋 main result）
-        try:
-            from backend.llm.facts import gather_facts
-            from backend.llm.nvidia_nim import call_nvidia_nim_summary
-            from backend.database import SessionLocal
-            db = SessionLocal()
+        # L2 摘要 3 欄（失敗不擋 main result，使用同一份 sc_facts）
+        if sc_facts is not None:
             try:
-                facts = gather_facts(db, stock.symbol)
-            finally:
-                db.close()
-            if facts is not None:
+                from backend.llm.nvidia_nim import call_nvidia_nim_summary
                 rate_limiter.wait()
-                summary = call_nvidia_nim_summary(facts)
+                summary = call_nvidia_nim_summary(sc_facts)
                 result["competitive_advantage"] = summary.get("competitive_advantage")
                 result["investment_thesis"] = summary.get("investment_thesis")
                 result["risk_factor"] = summary.get("risk_factor")
-        except Exception as e:
-            logger.warning("summary fill failed for %s: %s", stock.symbol, e)
+            except Exception as e:
+                logger.warning("summary fill failed for %s: %s", stock.symbol, e)
+                result.setdefault("competitive_advantage", None)
+                result.setdefault("investment_thesis", None)
+                result.setdefault("risk_factor", None)
+        else:
             result.setdefault("competitive_advantage", None)
             result.setdefault("investment_thesis", None)
             result.setdefault("risk_factor", None)
