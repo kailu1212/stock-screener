@@ -53,7 +53,7 @@ def calc_chips_score(symbol: str, db: Session) -> dict:
         margin_change_pct = round((margin_balance - margin_balance_5d) / margin_balance_5d * 100, 1)
 
         # 法人買 + 融資減 → 籌碼由散戶流向法人
-        law_buying = foreign_5d_shares > 0 or trust_5d_shares > 0
+        law_buying = foreign_5d_shares > 0 and trust_5d_shares > 0
         if law_buying and margin_change_pct < 0:
             score += 10
             margin_signal = "CLEAN_CHIPS"
