@@ -1,6 +1,6 @@
 // frontend/src/components/Sidebar.tsx
 import { NavLink, useNavigate, useLocation } from 'react-router-dom';
-import { useState } from 'react';
+import { useState, useEffect } from 'react';
 import { syncApi } from '../api/client';
 import { StockSearch } from './StockSearch';
 
@@ -18,6 +18,11 @@ export function Sidebar() {
   const [overlayOpen, setOverlayOpen] = useState(false);
 
   const isStockPage = location.pathname.startsWith('/stock/');
+
+  // 離開 stock 頁面時重置 overlay 狀態
+  useEffect(() => {
+    if (!isStockPage) setOverlayOpen(false);
+  }, [isStockPage]);
 
   const handleSync = async () => {
     setSyncing(true);
@@ -53,7 +58,7 @@ export function Sidebar() {
     return (
       <>
         {/* 48px icon-only strip */}
-        <aside className="w-12 h-screen sticky top-0 bg-[#1a1a2e] border-r border-[#2a2a4a] flex flex-col items-center py-4 gap-3 flex-shrink-0 z-40">
+        <aside className="w-12 h-screen sticky top-0 bg-[#1a1a2e] border-r border-[#2a2a4a] flex flex-col items-center py-4 gap-3 flex-shrink-0 z-30">
           <button
             onClick={() => setOverlayOpen(true)}
             className="text-gray-400 hover:text-white text-lg leading-none"
@@ -85,6 +90,7 @@ export function Sidebar() {
 
         {/* Overlay panel */}
         <aside
+          aria-hidden={!overlayOpen}
           className="fixed left-0 top-0 h-screen z-50 bg-[#1a1a2e] border-r border-[#2a2a4a] flex flex-col p-4 gap-2 overflow-y-auto"
           style={{
             width: '176px',
