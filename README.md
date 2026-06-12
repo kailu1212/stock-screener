@@ -1,6 +1,6 @@
 # 台股選股工具 Stock Screener
 
-台股三步驟選股系統，整合基本面、技術面、籌碼面，協助快速找出具潛力的標的。支援 RWD 手機介面，可透過 Cloudflare Tunnel 從外部裝置存取。
+台股多維度選股系統，整合基本面、技術面、籌碼面、產業供應鏈與外資評等，協助快速找出具潛力的標的。支援 RWD 手機介面，可透過 Cloudflare Tunnel 從外部裝置存取。
 
 ## 功能
 
@@ -9,8 +9,9 @@
 - **強勢族群**：RS 相對強度 / 廣度 / 連續買超 / 共識度四維度評分
 - **資金流向**：近 5 日 / 近 20 日族群外資、投信買賣超熱圖
 - **股息行事曆**：未來 30 日除權息行事曆，顯示現金股利 / 股票股利 / 發放日
-- **觀察清單**：加入追蹤、批次刪除、族群標籤
-- **個股詳情**：K 線圖（MA5/20/60）、KD、RSI、MACD、公司基本資料
+- **外資評等**：鉅亨網 QFII Factset 評等，含歷史升降評事件、目標價追蹤
+- **觀察清單**：加入追蹤、批次刪除、多清單管理
+- **個股詳情 2.0**：三欄戰術面板，全寬 K 線（MA/KD/RSI/MACD）+ 錨定分頁 + 產業供應鏈 + 族群 RS + 外資評等
 - **手機支援**：RWD 響應式介面，底部導覽列，篩選面板可收合
 
 ## 資料來源
@@ -25,6 +26,8 @@
 | 美股指數 / 半導體 / 大盤 ETF 報價 | Yahoo Finance API（免費，免 token） |
 | USD/TWD 匯率 | 台灣銀行牌告匯率（免費） |
 | 股息行事曆 | TWSE 公開資料（免費） |
+| 外資 Factset 評等 | 鉅亨網（curl_cffi 模擬 Chrome，免費） |
+| 產業供應鏈 AI 摘要 | 預生成後存入 DB（本地 LLM） |
 
 ## 快速開始
 
@@ -44,7 +47,7 @@ cp .env.example .env
 FINMIND_TOKEN=your_token_here
 ```
 
-> 全球市場資料直接走 Yahoo Finance，無需額外申請 API key。
+> 全球市場資料直接走 Yahoo Finance，外資評等走鉅亨網，均無需額外 API key。
 
 ### 3. 啟動服務
 
@@ -68,7 +71,7 @@ docker compose up -d
 
 之後每日收盤後（13:35 TST）系統會自動同步當日資料。
 
-股息行事曆的資料在服務首次啟動時自動從 TWSE 抓取，無需手動操作。
+股息行事曆與外資評等在服務首次啟動時自動回填近 90 天資料。
 
 ## 技術架構
 
@@ -79,16 +82,51 @@ docker compose up -d
             ├─ /api/* → backend :8000（FastAPI）
             └─ /*     → frontend :5173（Vite + React）
 
-frontend/          React + TypeScript + TailwindCSS + Vite 8
+frontend/
+  src/
+    pages/           Scanner / StockDetail / MoneyFlow / SectorStrength /
+                     Watchlist / ForeignRatings / GlobalMarket / CalendarPage
+    components/
+      stock-detail/  TechnicalScoreCard / ChipsScoreCard / SectorRSCard /
+                     SupplyChainPanel / SupplyChainMap / OneLinerCard /
+                     AnalystRatingsBlock / HoldingsList
+    hooks/           useStockScores / useSectorRS / useSupplyChain / useGlobalMarket
+    api/             client.ts（Axios，統一 API interface）
+
 backend/
-  routers/         FastAPI endpoints（screener / stocks / chips / global / calendar / sync）
-  data/            TWSE / TPEx / FinMind / Yahoo Finance 資料抓取
-  indicators/      技術指標計算（MA、KD、RSI、MACD）
-  screener/        三步驟選股 pipeline + 評分系統
+  routers/           stocks / chips / screener / analyst_ratings /
+                     global_market / calendar / sync / watchlist
+  data/              fetcher_twse / fetcher_finmind / fetcher_yfinance /
+                     fetcher_cnyes / fetcher_calendar / sync.py
+  indicators/        技術指標計算（MA、KD、RSI、MACD）
+  screener/          三步驟選股 pipeline + 評分系統
+  models.py          SQLAlchemy ORM（Stock / StockPrice / Chip / Fundamental /
+                     StockTag / StockSupplyChain / AnalystRating / ...）
+
 nginx/
-  nginx.conf       反向代理設定
-stock_screener.db  SQLite（單機版）
-monitor_sync.sh    收盤後自動同步腳本
+  nginx.conf         反向代理設定（/api/* 剝前綴後轉 backend）
+stock_screener.db    SQLite（Docker volume：sqlite_data）
+monitor_sync.sh      收盤後自動同步腳本
+```
+
+## 個股詳情 2.0 佈局
+
+```
+┌──────────────────────────────────────────────────────────────┐
+│ 48px sidebar（收合）☰ 展開 overlay                           │
+├──────────────────────────────────────────────────────────────┤
+│ Header：代號 / 名稱 / 價格 / 漲跌幅 / 加入清單              │
+├──────────────────────────────────────────────────────────────┤
+│ K 線圖（全寬，MA / KD / RSI / MACD 切換）                   │
+├──────────────────────────────────────────────────────────────┤
+│ Anchor Tabs（sticky）：產業地圖│量化分析│外資評等│公司資訊  │
+├─────────────────┬──────────────────────┬─────────────────────┤
+│ 左欄 188px      │ 中欄 flex-1          │ 右欄 208px          │
+│ 技術面評分      │ 一句話看懂           │ 族群 RS 進度條      │
+│ 籌碼面評分      │ 產業供應鏈圖         │ 外資評等（最新筆）  │
+├─────────────────┴──────────────────────┴─────────────────────┤
+│ 公司資訊（品質評分 / 基本面 / 財務 / 公司資料）4 欄橫排      │
+└──────────────────────────────────────────────────────────────┘
 ```
 
 ## 外部存取（Cloudflare Tunnel）
@@ -140,17 +178,33 @@ bash monitor_sync.sh &
 ```
 
 每日 13:35 TST 觸發：股價 → 籌碼 → PE/殖利率/PB → 族群 → 月營收 → 季報 EPS
+每日 18:00 TST 觸發：外資 Factset 評等（鉅亨網近 7 天）
 
 ## 開發
 
 ```bash
 # 後端測試
+docker compose exec backend pytest backend/tests/ -v
+
+# 本機直接跑（需 venv）
 cd backend && source venv/bin/activate
 pytest tests/
 
-# 前端開發模式（直接連後端，不經 nginx）
-cd frontend && npm run dev
+# 前端型別檢查
+docker compose exec frontend npx tsc --noEmit
 ```
+
+### 路由規則（重要）
+
+nginx 把 `/api/*` 路由到 backend 並**剝掉 `/api` 前綴**：
+
+```
+http://localhost/api/stocks/2330      →  backend  GET /stocks/2330
+http://localhost/api/chips/sector-flow →  backend  GET /chips/sector-flow
+http://localhost/                     →  frontend Vite SPA
+```
+
+> 用 `curl` 測 API 一定要加 `/api/` 前綴，否則拿到 200 也是 HTML。
 
 ## 注意事項
 
@@ -158,3 +212,4 @@ cd frontend && npm run dev
 - FinMind token 請妥善保存於密碼管理器，勿直接寫在程式碼中
 - SQLite 僅適合單機使用，多人部署請改用 PostgreSQL
 - Cloudflare Tunnel 設定檔（`~/.cloudflared/`）含私鑰，請勿上傳 Git
+- 鉅亨網使用 curl_cffi 模擬 Chrome TLS 指紋繞過反爬，若連續出現空資料需檢查 HTML 結構
