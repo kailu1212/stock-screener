@@ -305,16 +305,17 @@ def start_scheduler():
     )
     # 每月 10 日 08:00 抓月營收 YoY
     _scheduler.add_job(_run_fundamentals, CronTrigger(day=10, hour=8, minute=0), id="revenue")
-    # 季報（1/3/5/8 月 15 日）抓毛利率、EPS
+    # 季報（1/3/5/8/11 月 15 日）抓毛利率、EPS
+    # Q4→3月、Q1→5月、Q2→8月、Q3→11月（申報截止日後觸發）
     _scheduler.add_job(
         _run_fundamentals,
-        CronTrigger(month="1,3,5,8", day=15, hour=8, minute=0),
+        CronTrigger(month="1,3,5,8,11", day=15, hour=8, minute=0),
         id="financials",
     )
-    # 季報後重新觸發全市場毛利率補齊（1/3/5/8 月 16 日起每小時跑，補完自動停）
+    # 季報後重新觸發全市場毛利率補齊（月 16 日起每小時跑，補完自動停）
     _scheduler.add_job(
         _ensure_gross_margin_job,
-        CronTrigger(month="1,3,5,8", day=16, hour=8, minute=0),
+        CronTrigger(month="1,3,5,8,11", day=16, hour=8, minute=0),
         id="gross_margin_quarterly_trigger",
         misfire_grace_time=86400,
     )
