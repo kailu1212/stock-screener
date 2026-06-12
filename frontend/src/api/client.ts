@@ -194,6 +194,9 @@ export interface SupplyChainData {
   midstream?: SupplyChainNode[];
   downstream?: SupplyChainNode[];
   holdings?: SupplyChainNode[];
+  competitive_advantage?: string | null;
+  investment_thesis?: string | null;
+  risk_factor?: string | null;
   generated_at?: string;
 }
 
