@@ -305,20 +305,19 @@ def start_scheduler():
     )
     # 每月 10 日 08:00 抓月營收 YoY
     _scheduler.add_job(_run_fundamentals, CronTrigger(day=10, hour=8, minute=0), id="revenue")
-    # 季報（1/3/5/8/11 月 15 日）抓毛利率、EPS
-    # Q4→3月、Q1→5月、Q2→8月、Q3→11月（申報截止日後觸發）
-    _scheduler.add_job(
-        _run_fundamentals,
-        CronTrigger(month="1,3,5,8,11", day=15, hour=8, minute=0),
-        id="financials",
-    )
-    # 季報後重新觸發全市場毛利率補齊（月 16 日起每小時跑，補完自動停）
-    _scheduler.add_job(
-        _ensure_gross_margin_job,
-        CronTrigger(month="1,3,5,8,11", day=16, hour=8, minute=0),
-        id="gross_margin_quarterly_trigger",
-        misfire_grace_time=86400,
-    )
+    # 季報毛利率補齊排程（申報截止日隔天觸發，補完後 gross_margin_backfill 自動停止）
+    # Q4 年報（前年 1/1~12/31，截止 3/31）→ 4/1
+    _scheduler.add_job(_run_fundamentals,     CronTrigger(month=4,  day=1,  hour=8, minute=0), id="financials_q4")
+    _scheduler.add_job(_ensure_gross_margin_job, CronTrigger(month=4,  day=2,  hour=8, minute=0), id="gross_margin_q4", misfire_grace_time=86400)
+    # Q1（1/1~3/31，截止 5/15）→ 5/16
+    _scheduler.add_job(_run_fundamentals,     CronTrigger(month=5,  day=16, hour=8, minute=0), id="financials_q1")
+    _scheduler.add_job(_ensure_gross_margin_job, CronTrigger(month=5,  day=17, hour=8, minute=0), id="gross_margin_q1", misfire_grace_time=86400)
+    # Q2 半年報（1/1~6/30，截止 8/14）→ 8/15
+    _scheduler.add_job(_run_fundamentals,     CronTrigger(month=8,  day=15, hour=8, minute=0), id="financials_q2")
+    _scheduler.add_job(_ensure_gross_margin_job, CronTrigger(month=8,  day=16, hour=8, minute=0), id="gross_margin_q2", misfire_grace_time=86400)
+    # Q3（1/1~9/30，截止 11/14）→ 11/15
+    _scheduler.add_job(_run_fundamentals,     CronTrigger(month=11, day=15, hour=8, minute=0), id="financials_q3")
+    _scheduler.add_job(_ensure_gross_margin_job, CronTrigger(month=11, day=16, hour=8, minute=0), id="gross_margin_q3", misfire_grace_time=86400)
     # 每日 08:00 更新 USD/TWD 匯率 cache
     _scheduler.add_job(
         refresh_fx,
