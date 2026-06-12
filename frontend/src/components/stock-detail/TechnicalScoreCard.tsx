@@ -47,7 +47,7 @@ export function TechnicalScoreCard({ data, loading }: Props) {
   const kdBadge  = ind.kd_signal && ind.kd_signal !== 'NONE' ? KD_SIGNAL_BADGE[ind.kd_signal] : null;
 
   return (
-    <div className="bg-[#1a1a2e] rounded-xl p-4 space-y-3">
+    <div className="bg-[#1a1a2e] rounded-xl p-5 space-y-3">
       <div className="flex items-center justify-between">
         <span className="text-sm font-semibold text-gray-300">技術面</span>
         {data.score !== null
