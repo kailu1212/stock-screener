@@ -1,4 +1,5 @@
-import { NavLink, Link, useNavigate } from 'react-router-dom';
+// frontend/src/components/Sidebar.tsx
+import { NavLink, useNavigate, useLocation } from 'react-router-dom';
 import { useState } from 'react';
 import { syncApi } from '../api/client';
 import { StockSearch } from './StockSearch';
@@ -11,8 +12,12 @@ function isAfterClose() {
 
 export function Sidebar() {
   const navigate = useNavigate();
+  const location = useLocation();
   const [syncing, setSyncing] = useState(false);
   const [historysyncing, setHistorysyncing] = useState(false);
+  const [overlayOpen, setOverlayOpen] = useState(false);
+
+  const isStockPage = location.pathname.startsWith('/stock/');
 
   const handleSync = async () => {
     setSyncing(true);
@@ -27,12 +32,115 @@ export function Sidebar() {
   };
 
   const linkClass = ({ isActive }: { isActive: boolean }) =>
-    `block px-3 py-2 rounded-md text-sm cursor-pointer transition-colors ${
+    `flex items-center gap-2 px-3 py-2 rounded-md text-sm cursor-pointer transition-colors ${
       isActive
         ? 'bg-[#2a2a4a] text-white font-semibold'
         : 'text-gray-400 hover:text-white hover:bg-[#2a2a4a]'
     }`;
 
+  const NAV_ITEMS = [
+    { to: '/scanner',         icon: '🔍', label: '全市場掃描' },
+    { to: '/flow',            icon: '💰', label: '資金流向' },
+    { to: '/foreign-ratings', icon: '💼', label: '外資評等' },
+    { to: '/sectors',         icon: '🔥', label: '強勢族群' },
+    { to: '/watchlist',       icon: '⭐', label: '觀察清單' },
+    { to: '/global',          icon: '🌐', label: '全球觀測' },
+    { to: '/calendar',        icon: '📅', label: '台股行事歷' },
+  ];
+
+  // ── 收合模式（stock 頁）──
+  if (isStockPage) {
+    return (
+      <>
+        {/* 48px icon-only strip */}
+        <aside className="w-12 h-screen sticky top-0 bg-[#1a1a2e] border-r border-[#2a2a4a] flex flex-col items-center py-4 gap-3 flex-shrink-0 z-40">
+          <button
+            onClick={() => setOverlayOpen(true)}
+            className="text-gray-400 hover:text-white text-lg leading-none"
+            title="展開選單"
+          >
+            ☰
+          </button>
+          {NAV_ITEMS.map(item => (
+            <NavLink
+              key={item.to}
+              to={item.to}
+              title={item.label}
+              className={({ isActive }) =>
+                `text-base leading-none ${isActive ? 'text-[#7c83fd]' : 'text-gray-500 hover:text-white'}`
+              }
+            >
+              {item.icon}
+            </NavLink>
+          ))}
+        </aside>
+
+        {/* Overlay backdrop */}
+        {overlayOpen && (
+          <div
+            className="fixed inset-0 z-40"
+            onClick={() => setOverlayOpen(false)}
+          />
+        )}
+
+        {/* Overlay panel */}
+        <aside
+          className="fixed left-0 top-0 h-screen z-50 bg-[#1a1a2e] border-r border-[#2a2a4a] flex flex-col p-4 gap-2 overflow-y-auto"
+          style={{
+            width: '176px',
+            transform: overlayOpen ? 'translateX(0)' : 'translateX(-100%)',
+            transition: 'transform 0.22s cubic-bezier(0.4,0,0.2,1)',
+          }}
+        >
+          <div className="flex items-center justify-between mb-2">
+            <button
+              onClick={() => { navigate('/scanner', { state: { reset: true } }); setOverlayOpen(false); }}
+              className="text-[#7c83fd] font-bold text-base hover:opacity-80 transition-opacity text-left"
+            >
+              📈 選股工具
+            </button>
+            <button
+              onClick={() => setOverlayOpen(false)}
+              className="text-gray-500 hover:text-white text-lg leading-none"
+            >
+              ✕
+            </button>
+          </div>
+          <StockSearch />
+          {NAV_ITEMS.map(item => (
+            <NavLink
+              key={item.to}
+              to={item.to}
+              onClick={() => setOverlayOpen(false)}
+              className={linkClass}
+            >
+              <span>{item.icon}</span>
+              <span>{item.label}</span>
+            </NavLink>
+          ))}
+          <div className="mt-auto pt-4 border-t border-[#2a2a4a] flex flex-col gap-2">
+            <button
+              onClick={handleSync}
+              disabled={syncing || !isAfterClose()}
+              title={isAfterClose() ? '立即抓取今日收盤股價（約 30 秒）' : '13:35 收盤後才可手動抓取'}
+              className="w-full bg-[#7c83fd] text-white text-xs py-1.5 rounded-md hover:opacity-90 disabled:opacity-50 disabled:cursor-not-allowed transition-opacity"
+            >
+              {syncing ? '更新中...' : isAfterClose() ? '🔄 手動刷新股價' : '🔄 13:35 後可刷新'}
+            </button>
+            <button
+              onClick={handleHistorySync}
+              disabled={historysyncing}
+              className="w-full bg-[#2a2a4a] text-gray-300 text-xs py-1.5 rounded-md hover:bg-[#3a3a6a] disabled:opacity-50 transition-colors"
+            >
+              {historysyncing ? '補齊中...' : '📊 補齊歷史 K 線'}
+            </button>
+          </div>
+        </aside>
+      </>
+    );
+  }
+
+  // ── 一般模式（非 stock 頁）—— 原有行為 ──
   return (
     <aside className="w-44 h-screen sticky top-0 bg-[#1a1a2e] border-r border-[#2a2a4a] flex flex-col p-4 gap-2 flex-shrink-0 overflow-y-auto">
       <button
@@ -42,13 +150,12 @@ export function Sidebar() {
         📈 選股工具
       </button>
       <StockSearch />
-      <NavLink to="/scanner" className={linkClass}>🔍 全市場掃描</NavLink>
-      <NavLink to="/flow" className={linkClass}>💰 資金流向</NavLink>
-      <NavLink to="/foreign-ratings" className={linkClass}>💼 外資評等</NavLink>
-      <NavLink to="/sectors" className={linkClass}>🔥 強勢族群</NavLink>
-      <NavLink to="/watchlist" className={linkClass}>⭐ 觀察清單</NavLink>
-      <NavLink to="/global" className={linkClass}>🌐 全球觀測</NavLink>
-      <NavLink to="/calendar" className={linkClass}>📅 台股行事歷</NavLink>
+      {NAV_ITEMS.map(item => (
+        <NavLink key={item.to} to={item.to} className={linkClass}>
+          <span>{item.icon}</span>
+          <span>{item.label}</span>
+        </NavLink>
+      ))}
       <div className="mt-auto pt-4 border-t border-[#2a2a4a] flex flex-col gap-2">
         <button
           onClick={handleSync}
