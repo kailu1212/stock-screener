@@ -21,6 +21,7 @@ import sys
 import os
 import threading
 import time
+from typing import NamedTuple
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(__file__)))
 
@@ -108,6 +109,14 @@ SAMPLE_SYMBOLS = [
     "5903", "6195", "8433",
 ]
 
+class StockInfo(NamedTuple):
+    """輕量 stock 資料，避免 ORM 物件跨執行緒使用 session 過期問題。"""
+    symbol: str
+    name: str
+    is_etf: bool
+    industry: str | None
+
+
 BATCH_SIZE = 50   # 每 50 筆 commit 一次 DB
 MAX_WORKERS = 12  # worker 數，穩態 in-flight ≈ 6（由 rate limiter 決定）
 
@@ -188,7 +197,7 @@ def strip_foundry_from_non_ic(result: dict, symbol: str, industry: str | None) -
 
 
 def _process_stock(
-    stock: Stock,
+    stock: StockInfo,
     valid_symbols: dict[str, str],
     rate_limiter: RateLimiter,
 ) -> dict:
@@ -277,22 +286,25 @@ def main(
             query = query.filter(Stock.symbol.in_(symbols_filter))
         elif sample_mode:
             query = query.filter(Stock.symbol.in_(SAMPLE_SYMBOLS))
-        stocks = query.all()
+        orm_stocks = query.all()
 
         if sample_mode:
             sym_order = {s: i for i, s in enumerate(SAMPLE_SYMBOLS)}
-            stocks = sorted(stocks, key=lambda s: sym_order.get(s.symbol, 9999))
+            orm_stocks = sorted(orm_stocks, key=lambda s: sym_order.get(s.symbol, 9999))
 
         # 預設跳過已存在的記錄（--force 強制重跑）
         if not force:
             existing = {
                 r.symbol for r in db.query(StockSupplyChain.symbol).all()
             }
-            before = len(stocks)
-            stocks = [s for s in stocks if s.symbol not in existing]
-            skipped = before - len(stocks)
+            before = len(orm_stocks)
+            orm_stocks = [s for s in orm_stocks if s.symbol not in existing]
+            skipped = before - len(orm_stocks)
             if skipped:
-                logger.info("跳過已存在 %d 檔，剩餘 %d 檔待處理", skipped, len(stocks))
+                logger.info("跳過已存在 %d 檔，剩餘 %d 檔待處理", skipped, len(orm_stocks))
+
+        # ORM 物件轉輕量 namedtuple，避免跨執行緒 session 過期問題
+        stocks = [StockInfo(s.symbol, s.name, bool(s.is_etf), s.industry) for s in orm_stocks]
 
         total = len(stocks)
         logger.info("共 %d 檔待處理（workers=%d, rate=35/min）", total, MAX_WORKERS)

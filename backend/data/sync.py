@@ -516,11 +516,17 @@ def sync_fundamentals_all(db: Session) -> int:
     rows = db.execute(sa_text("""
         SELECT DISTINCT sp.symbol
         FROM stock_prices sp
+        JOIN stocks s ON s.symbol = sp.symbol
         WHERE NOT EXISTS (
             SELECT 1 FROM fundamentals f
-            WHERE f.symbol = sp.symbol AND f.gross_margin IS NOT NULL
-              AND f.period >= :cutoff
+            WHERE f.symbol = sp.symbol
+              AND (
+                (f.gross_margin IS NOT NULL AND f.period >= :cutoff)
+                OR f.period = 'NODATA'
+              )
         )
+          AND sp.symbol NOT LIKE '0%'
+          AND (s.industry IS NULL OR s.industry NOT IN ('金融保險', '存託憑證'))
         LIMIT :limit
     """), {"limit": batch_limit, "cutoff": f"{date.today().year - 1}-01"}).fetchall()
 
@@ -537,14 +543,24 @@ def sync_fundamentals_all(db: Session) -> int:
 
         try:
             fund_rows = fetch_fundamentals(symbol, start=start_date)
-            for r in fund_rows:
-                stmt = insert(Fundamental).values(**r)
+            if fund_rows:
+                for r in fund_rows:
+                    stmt = insert(Fundamental).values(**r)
+                    stmt = stmt.on_conflict_do_update(
+                        index_elements=["symbol", "period"],
+                        set_={k: r[k] for k in r if k not in ("symbol", "period")},
+                    )
+                    db.execute(stmt)
+                    count += 1
+            else:
+                # FinMind 回空 → 存佔位記錄（period=NODATA），避免每小時重試
+                placeholder = {"symbol": symbol, "period": "NODATA"}
+                stmt = insert(Fundamental).values(**placeholder)
                 stmt = stmt.on_conflict_do_update(
                     index_elements=["symbol", "period"],
-                    set_={k: r[k] for k in r if k not in ("symbol", "period")},
+                    set_={"symbol": stmt.excluded.symbol},
                 )
                 db.execute(stmt)
-                count += 1
             if i % 20 == 19:
                 db.commit()
         except Exception:
@@ -723,16 +739,24 @@ def needs_otc_revenue_backfill(db: Session) -> bool:
 
 
 def needs_gross_margin_backfill(db: Session) -> bool:
-    """檢查是否還有股票缺近一年毛利率資料（每季財報出爐後會重新觸發）。"""
+    """檢查是否還有股票缺近一年毛利率資料（每季財報出爐後會重新觸發）。
+    排除 ETF、金融保險、存託憑證（這些本來就不會有毛利率）。
+    """
     from sqlalchemy import text as sa_text
     cutoff = f"{date.today().year - 1}-01"
     result = db.execute(sa_text("""
         SELECT COUNT(*) FROM stock_prices sp
+        JOIN stocks s ON s.symbol = sp.symbol
         WHERE NOT EXISTS (
             SELECT 1 FROM fundamentals f
-            WHERE f.symbol = sp.symbol AND f.gross_margin IS NOT NULL
-              AND f.period >= :cutoff
+            WHERE f.symbol = sp.symbol
+              AND (
+                (f.gross_margin IS NOT NULL AND f.period >= :cutoff)
+                OR f.period = 'NODATA'
+              )
         )
+          AND sp.symbol NOT LIKE '0%'
+          AND (s.industry IS NULL OR s.industry NOT IN ('金融保險', '存託憑證'))
     """), {"cutoff": cutoff}).scalar()
     return (result or 0) > 0
 
