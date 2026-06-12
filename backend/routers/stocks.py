@@ -1,4 +1,5 @@
 import math
+from collections import defaultdict
 from fastapi import APIRouter, Depends, HTTPException
 from sqlalchemy.orm import Session
 from sqlalchemy import text as sa_text
@@ -231,39 +232,36 @@ def get_sector_rs(symbol: str, db: Session = Depends(get_db)):
         if not tag_symbol_list:
             continue
 
-        # 3. 取最近 21 個交易日的收盤價，用 NTH_VALUE 計算 20d RS
-        placeholders = ",".join([f"'{s}'" for s in tag_symbol_list])
-        sql = sa_text(f"""
-            WITH ranked AS (
-                SELECT
-                    symbol,
-                    FIRST_VALUE(close) OVER (
-                        PARTITION BY symbol ORDER BY date DESC
-                    ) AS close_latest,
-                    NTH_VALUE(close, 21) OVER (
-                        PARTITION BY symbol ORDER BY date DESC
-                        ROWS BETWEEN UNBOUNDED PRECEDING AND UNBOUNDED FOLLOWING
-                    ) AS close_20d
-                FROM stock_prices
-                WHERE symbol IN ({placeholders})
-                  AND date IN (
-                      SELECT DISTINCT date FROM stock_prices
-                      ORDER BY date DESC LIMIT 21
-                  )
-            )
-            SELECT symbol, MAX(close_latest) AS close_latest, MAX(close_20d) AS close_20d
-            FROM ranked
-            GROUP BY symbol
-        """)
-        rows = db.execute(sql).fetchall()
+        # 3. 取最近 21 個交易日的收盤價（使用 ORM，避免 SQL Injection）
+        recent_dates_subq = (
+            db.query(StockPrice.date)
+            .filter(StockPrice.symbol.in_(tag_symbol_list))
+            .distinct()
+            .order_by(StockPrice.date.desc())
+            .limit(21)
+            .scalar_subquery()
+        )
+
+        prices = (
+            db.query(StockPrice.symbol, StockPrice.date, StockPrice.close)
+            .filter(StockPrice.symbol.in_(tag_symbol_list))
+            .filter(StockPrice.date.in_(recent_dates_subq))
+            .order_by(StockPrice.symbol, StockPrice.date.desc())
+            .all()
+        )
+
+        # 在 Python 端計算每支股票的 RS
+        sym_prices: dict[str, list[float]] = defaultdict(list)
+        for sym, date_, close in prices:
+            sym_prices[sym].append(float(close))  # 已按 date DESC 排序，index 0 = 最新
+
+        sym_rs: dict[str, float] = {}
+        for sym, closes in sym_prices.items():
+            if len(closes) >= 21 and closes[20] > 0:
+                sym_rs[sym] = (closes[0] - closes[20]) / closes[20] * 100
 
         # 4. 計算每支股票的 RS，再取平均
-        rs_values = []
-        for row in rows:
-            close_latest, close_20d = row[1], row[2]
-            if close_latest is not None and close_20d is not None and close_20d != 0:
-                rs = (close_latest - close_20d) / close_20d * 100
-                rs_values.append(rs)
+        rs_values = list(sym_rs.values())
 
         if not rs_values:
             continue

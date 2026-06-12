@@ -30,30 +30,35 @@ def seeded_sector_rs(db_session):
     db_session.flush()
 
     # 產生 25 天的股價資料
-    # 使用固定的交易日（從 2024-01-01 起算，共 25 天）
-    base_date = date(2024, 1, 2)  # 從週二開始（避免週末）
+    # 使用固定日期，i=0 是今天（最新），i=24 是最舊
+    # ORDER BY date DESC LIMIT 21 取最新 21 天 = i=0 到 i=20
+    # close_latest = i=0 的 close；close_20d = i=20 的 close（第 21 個，index 20）
+    today = date(2024, 6, 1)  # 固定日期，避免日曆問題
 
-    # 2330：20d RS = (600 - 500) / 500 * 100 = 20%
-    # 2454：20d RS = (550 - 500) / 500 * 100 = 10%
-    # 3034：20d RS = (440 - 400) / 400 * 100 = 10%
+    # 2330：20d RS = (1050 - 1000) / 1000 * 100 = 5.0%
+    # 2454：20d RS = (820 - 800) / 800 * 100 = 2.5%
+    # 3034：20d RS = (105 - 100) / 100 * 100 = 5.0%
     price_configs = {
-        "2330": {"close_latest": 600.0, "close_20d": 500.0},
-        "2454": {"close_latest": 550.0, "close_20d": 500.0},
-        "3034": {"close_latest": 440.0, "close_20d": 400.0},
+        "2330": {"close_latest": 1050.0, "close_20d": 1000.0},
+        "2454": {"close_latest": 820.0, "close_20d": 800.0},
+        "3034": {"close_latest": 105.0, "close_20d": 100.0},
     }
 
     prices = []
     for sym, cfg in price_configs.items():
         for i in range(25):
-            trade_date = base_date + timedelta(days=i)
-            # 第 0 天（最新）= close_latest；第 20 天（20d ago）= close_20d；其他線性插值
+            # i=0 是今天（最新），往前推
+            trade_date = today - timedelta(days=i)
             if i == 0:
-                close = cfg["close_latest"]
+                close = cfg["close_latest"]   # 最新收盤價
             elif i == 20:
-                close = cfg["close_20d"]
+                close = cfg["close_20d"]      # 20 個交易日前收盤價
             else:
-                # 線性插值
-                close = cfg["close_latest"] + (cfg["close_20d"] - cfg["close_latest"]) * i / 20
+                # 線性插值（在 0 到 20 之間）
+                if i < 20:
+                    close = cfg["close_latest"] + (cfg["close_20d"] - cfg["close_latest"]) * i / 20
+                else:
+                    close = cfg["close_20d"]   # i=21~24（最舊，不影響計算）
             prices.append(StockPrice(
                 symbol=sym,
                 date=trade_date,
@@ -145,3 +150,34 @@ def test_sector_rs_max_five(client, seeded_sector_rs):
     assert resp.status_code == 200
     data = resp.json()
     assert len(data["sectors"]) <= 5
+
+
+def test_sector_rs_exact_scores(client, seeded_sector_rs):
+    """精確 RS 數值驗算：
+    2330: RS = (1050 - 1000) / 1000 * 100 = 5.0%
+    2454: RS = (820 - 800) / 800 * 100 = 2.5%
+    3034: RS = (105 - 100) / 100 * 100 = 5.0%
+
+    AI 晶片（2330, 2454, 3034）:
+      avg_rs = (5.0 + 2.5 + 5.0) / 3 ≈ 4.1667
+      score = round(50 + 4.1667 * 2) = round(58.333) = 58
+
+    IC 設計（2330, 2454）:
+      avg_rs = (5.0 + 2.5) / 2 = 3.75
+      score = round(50 + 3.75 * 2) = round(57.5) = 58
+      （Python 銀行家捨入：round(57.5) = 58）
+    """
+    resp = client.get("/stocks/2330/sector-rs")
+    assert resp.status_code == 200
+    data = resp.json()
+    sectors_by_name = {s["name"]: s["rs_score"] for s in data["sectors"]}
+
+    assert "AI 晶片" in sectors_by_name, "AI 晶片 tag 應存在於結果中"
+    assert "IC 設計" in sectors_by_name, "IC 設計 tag 應存在於結果中"
+
+    assert sectors_by_name["AI 晶片"] == 58, (
+        f"AI 晶片 rs_score 預期 58，實際 {sectors_by_name['AI 晶片']}"
+    )
+    assert sectors_by_name["IC 設計"] == 58, (
+        f"IC 設計 rs_score 預期 58，實際 {sectors_by_name['IC 設計']}"
+    )
