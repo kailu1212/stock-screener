@@ -22,6 +22,10 @@ export const stocksApi = {
     api.get<ChartData>(`/stocks/${symbol}/chart`, { params: { days } }).then(r => r.data),
   search: (q: string) =>
     api.get<StockSearchResult[]>('/stocks/search', { params: { q } }).then(r => r.data),
+  getSectorRS: async (symbol: string): Promise<StockSectorRSResponse> => {
+    const r = await api.get<StockSectorRSResponse>(`/stocks/${symbol}/sector-rs`);
+    return r.data;
+  },
 };
 
 export const watchlistApi = {
@@ -212,6 +216,16 @@ export interface ChipsScore {
 export interface StockScores {
   technical: TechnicalScore;
   chips: ChipsScore | null;
+}
+
+export interface SectorRS {
+  name: string;
+  rs_score: number;
+}
+
+export interface StockSectorRSResponse {
+  symbol: string;
+  sectors: SectorRS[];
 }
 
 export const stockScoresApi = {
