@@ -255,4 +255,19 @@ ORDER BY period DESC LIMIT 12;
 | `generated_at` | DATETIME NOT NULL | 資料產生時間 |
 | `model_version` | VARCHAR(50) | LLM 模型 ID 或 `'manual'` |
 
+---
+
+## ADR-001：L2 / L3 欄位禁止參與評分
+
+**範疇：** `stock_supply_chain` 表中的下列欄位
+- `one_liner`、`competitive_advantage`、`investment_thesis`、`risk_factor`
+- `upstream`、`midstream`、`downstream`、`tags`
+- 以及 `stock_tags` table 內所有 row
+
+**規則：** 上述欄位皆為 LLM 生成、僅供前端展示。任何「排名 / 評分 / 選股 / 推薦 / 主題熱度 / 受惠分數」邏輯一律 **不得** import。新增 scoring / ranking 模組（位於 `backend/scoring/` 或 `backend/screener/`）時，code review 必須確認沒有引用上述欄位／表。
+
+**理由：** LLM 生成內容平均可信度 70–95%，個案可能 20%。把不可信資料丟進評分會污染選股結果，且因為「分數有跑出來」會被誤認為可信。隔離 L2/L3 是設計核心。
+
+**回溯：** 對應 spec `Desktop/2026-06-12-ai-summary-fields-design.md` 第 3.1 節。
+
 > `competitive_advantage` / `investment_thesis` / `risk_factor` 為 **L2 分析欄位**（LLM 生成，70–95% 信賴度），僅供前端展示，**不可用於任何評分／排名／篩選邏輯**。
