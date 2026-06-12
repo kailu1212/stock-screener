@@ -206,12 +206,22 @@ export interface TechnicalScore {
     rsi?: number;
     ma20?: number;
     ma60?: number;
+    kd_signal?: 'GOLDEN_CROSS' | 'DEATH_CROSS' | 'NONE';
+    rsi_signal?: 'RSI_MOMENTUM_UP' | 'RSI_MOMENTUM_DOWN' | 'RSI_FLAT';
+    ma_trend?: 'BULL_ALIGN' | 'BULL_PULLBACK' | 'BEAR_ALIGN' | 'CONSOLIDATION';
   };
 }
 
 export interface ChipsScore {
   score: number | null;
   reasons: string[];
+  indicators?: {
+    foreign_5d?: number;
+    trust_5d?: number;
+    margin_balance?: number | null;
+    margin_change_pct?: number | null;
+    margin_signal?: 'NEUTRAL' | 'CLEAN_CHIPS' | 'MARGIN_PILE_UP' | 'MARGIN_UP';
+  };
 }
 
 export interface StockScores {
