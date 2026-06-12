@@ -32,7 +32,7 @@ function actionColor(action: string | null): string {
   return 'text-gray-400';
 }
 
-export function AnalystRatingsBlock({ symbol }: { symbol: string }) {
+export function AnalystRatingsBlock({ symbol, singleRow = false }: { symbol: string; singleRow?: boolean }) {
   const [data, setData] = useState<AnalystRatingSummary | null>(null);
   const [loading, setLoading] = useState(true);
   const [err, setErr] = useState<string | null>(null);
@@ -70,9 +70,38 @@ export function AnalystRatingsBlock({ symbol }: { symbol: string }) {
     );
   }
 
-  const s = data.summary;
   const latest = data.ratings[0];
   const up = fmtUpside(latest?.upside_pct ?? null);
+
+  if (singleRow) {
+    return (
+      <div className="bg-[#1a1a2e] rounded-xl p-4 space-y-2">
+        <div className="text-sm font-semibold text-gray-300">💼 外資評等</div>
+        <div className="text-[11px] text-gray-400">
+          {latest.rating_date}
+          <span className="ml-2 text-gray-500">{latest.analyst_source}</span>
+          {latest.action && (
+            <span className={`ml-2 font-semibold ${actionColor(latest.action)}`}>{latest.action}</span>
+          )}
+        </div>
+        {latest.new_rating && (
+          <div className={`text-sm font-bold ${ratingColor(latest.new_rating)}`}>
+            {latest.new_rating}
+          </div>
+        )}
+        <div className="flex items-baseline gap-2 text-[11px]">
+          {latest.old_target != null && (
+            <span className="text-gray-500">{fmtTarget(latest.old_target)} →</span>
+          )}
+          <span className="text-white font-semibold">{fmtTarget(latest.new_target)}</span>
+          <span className={up.cls}>{up.text}</span>
+        </div>
+        <div className="text-[10px] text-gray-600">共 {data.ratings.length} 筆評等</div>
+      </div>
+    );
+  }
+
+  const s = data.summary;
 
   return (
     <div className="bg-[#1a1a2e] border border-[#2a2a4a] rounded-lg p-4">
