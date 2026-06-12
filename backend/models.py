@@ -129,6 +129,9 @@ class StockSupplyChain(Base):
     midstream: Mapped[Optional[list]] = mapped_column(JSON)
     downstream: Mapped[Optional[list]] = mapped_column(JSON)
     holdings: Mapped[Optional[list]] = mapped_column(JSON)
+    competitive_advantage: Mapped[Optional[str]] = mapped_column(Text)
+    investment_thesis: Mapped[Optional[str]] = mapped_column(Text)
+    risk_factor: Mapped[Optional[str]] = mapped_column(Text)
     generated_at: Mapped[datetime] = mapped_column(DateTime, nullable=False)
     model_version: Mapped[Optional[str]] = mapped_column(String(50))
 

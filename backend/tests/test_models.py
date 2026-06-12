@@ -58,6 +58,28 @@ def test_analyst_rating_create_and_unique(db_session):
     db_session.rollback()
 
 
+def test_stock_supply_chain_has_ai_summary_fields(db_session):
+    from datetime import datetime
+    from backend.models import StockSupplyChain
+
+    record = StockSupplyChain(
+        symbol="TEST1",
+        asset_type="stock",
+        competitive_advantage="液冷散熱模組整合 CDU 系統，可承載 1 kW/L 熱密度。",
+        investment_thesis="AI 伺服器水冷規格升級帶動單機 ASP 從 USD 200 提升至 USD 600。",
+        risk_factor="客戶若改採其他散熱方案，產線轉換需 6 個月。",
+        generated_at=datetime.utcnow(),
+        model_version="qwen/qwen3.5-122b-a10b",
+    )
+    db_session.add(record)
+    db_session.flush()
+
+    fetched = db_session.query(StockSupplyChain).filter_by(symbol="TEST1").one()
+    assert fetched.competitive_advantage.startswith("液冷")
+    assert fetched.investment_thesis.startswith("AI 伺服器")
+    assert fetched.risk_factor.startswith("客戶")
+
+
 def test_analyst_rating_nullable_fields(db_session):
     """鉅亨網來源欄位常為 NULL — 模型必須允許。"""
     from datetime import date, datetime

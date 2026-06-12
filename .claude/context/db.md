@@ -234,3 +234,25 @@ ORDER BY period DESC LIMIT 12;
 - 不存「現價」「漲跌空間」，這些是查詢時 JOIN `stock_prices` 算的衍生值
 - 來源欄保留，未來可加入 MoneyDJ / 個別券商
 - 鉅亨網 ratediff.aspx 為 Factset 聚合，**不顯示個別券商**
+
+---
+
+### `stock_supply_chain` — AI 供應鏈分析（主表）
+
+| 欄位 | 型別 | 說明 |
+|---|---|---|
+| `symbol` | VARCHAR(10) PK | 股票代號 |
+| `asset_type` | VARCHAR(10) NOT NULL | `'stock'` 或 `'etf'` |
+| `one_liner` | TEXT | 60-80 字公司定位簡介 |
+| `tags` | JSON | 主題標籤陣列，如 `["AI伺服器", "HBM"]` |
+| `upstream` | JSON | 上游供應商節點陣列 |
+| `midstream` | JSON | 同業競爭者節點陣列 |
+| `downstream` | JSON | 下游客戶節點陣列 |
+| `holdings` | JSON | ETF 成分股（股票為 NULL） |
+| `competitive_advantage` | TEXT | L2 AI 分析：核心競爭力（50-120 字） |
+| `investment_thesis` | TEXT | L2 AI 分析：投資邏輯（50-120 字） |
+| `risk_factor` | TEXT | L2 AI 分析：風險因素（50-120 字） |
+| `generated_at` | DATETIME NOT NULL | 資料產生時間 |
+| `model_version` | VARCHAR(50) | LLM 模型 ID 或 `'manual'` |
+
+> `competitive_advantage` / `investment_thesis` / `risk_factor` 為 **L2 分析欄位**（LLM 生成，70–95% 信賴度），僅供前端展示，**不可用於任何評分／排名／篩選邏輯**。
