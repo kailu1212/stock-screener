@@ -12,7 +12,7 @@ import json
 import sys
 import os
 
-sys.path.insert(0, os.path.dirname(os.path.dirname(__file__)))
+sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 from backend.database import SessionLocal
 from backend.models import Stock
@@ -83,15 +83,14 @@ def run(symbols: list[str], dry_run: bool) -> None:
         for direction in ("upstream", "midstream", "downstream"):
             nodes = result.get(direction) or []
             total_nodes += len(nodes)
-            kept_nodes += len(nodes)
+            kept_nodes += len(nodes)  # already post-validate (call_nvidia_nim doesn't validate, only batch script does)
 
     if results:
         out_path = "/tmp/sample_verify_result.json"
         with open(out_path, "w", encoding="utf-8") as f:
             json.dump(results, f, ensure_ascii=False, indent=2)
         print(f"\n結果寫入 {out_path}（{len(results)} 檔）")
-
-    print(f"total nodes: {total_nodes}")
+        print(f"total nodes: {total_nodes}")
 
     if dry_run:
         print(f"\n[DRY-RUN] {len([s for s in symbols if s in stocks])} / {len(symbols)} symbols found in DB")
