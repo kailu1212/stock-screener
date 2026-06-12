@@ -7,7 +7,7 @@ from backend.llm.facts import gather_facts
 
 @pytest.fixture
 def stock_with_facts(db_session):
-    db_session.add(Stock(symbol="3017", name="奇鋐", industry="電子零組件"))
+    db_session.add(Stock(symbol="3017", name="奇鋐", industry="電子零組件", market="TWSE"))
     db_session.add(StockSupplyChain(
         symbol="3017", asset_type="stock", tags=["AI Server", "液冷"],
         generated_at=__import__("datetime").datetime.utcnow(),
@@ -30,6 +30,7 @@ def test_gather_facts_returns_expected_fields(db_session, stock_with_facts):
     assert facts["tags"] == ["AI Server", "液冷"]
     assert facts["latest_revenue_yoy"] == 45.2
     assert facts["foreign_buy_streak"] == 5
+    assert facts["market"] == "TWSE"
 
 
 def test_gather_facts_unknown_symbol_returns_none(db_session):

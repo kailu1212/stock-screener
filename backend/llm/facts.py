@@ -31,6 +31,7 @@ def gather_facts(db: Session, symbol: str) -> Optional[dict]:
         "symbol": stock.symbol,
         "name": stock.name,
         "industry": stock.industry,
+        "market": stock.market,
         "tags": tags,
         "latest_revenue_yoy": latest_revenue_yoy,
         "foreign_buy_streak": _foreign_buy_streak(db, symbol),
