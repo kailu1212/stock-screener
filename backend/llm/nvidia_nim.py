@@ -136,7 +136,13 @@ class TokenBucket:
         time.sleep(self.interval)
 
 
-def call_nvidia_nim(symbol: str, name: str, is_etf: bool, industry: str | None = None) -> dict:
+def call_nvidia_nim(
+    symbol: str,
+    name: str,
+    is_etf: bool,
+    industry: str | None = None,
+    facts: dict | None = None,
+) -> dict:
     """呼叫 NVIDIA NIM，回傳解析後的 dict。
 
     Raises:
@@ -158,7 +164,15 @@ def call_nvidia_nim(symbol: str, name: str, is_etf: bool, industry: str | None =
             "model": _MODEL,
             "messages": [
                 {"role": "system", "content": system_prompt},
-                {"role": "user", "content": f"請分析台股 {symbol} {name}" + (f"，產業類別：{industry}" if industry else "")},
+                {
+                    "role": "user",
+                    "content": (
+                        "請根據以下事實資料分析台股個股，輸出 JSON：\n"
+                        + json.dumps(facts, ensure_ascii=False)
+                        if facts
+                        else f"請分析台股 {symbol} {name}" + (f"，產業類別：{industry}" if industry else "")
+                    ),
+                },
             ],
             "temperature": 0.2,
             "max_tokens": 1024,
