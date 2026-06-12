@@ -1,9 +1,10 @@
 import math
 from fastapi import APIRouter, Depends, HTTPException
 from sqlalchemy.orm import Session
+from sqlalchemy import text as sa_text
 import pandas as pd
 from backend.database import get_db
-from backend.models import Stock, StockPrice, Fundamental, Chip, StockSupplyChain
+from backend.models import Stock, StockPrice, Fundamental, Chip, StockSupplyChain, StockTag
 from backend.scoring.technical import calc_technical_score
 from backend.scoring.chips import calc_chips_score
 from backend.indicators.technical import calc_all_technical
@@ -210,3 +211,69 @@ def get_scores(symbol: str, db: Session = Depends(get_db)):
         "technical": calc_technical_score(symbol, db),
         "chips": None if stock.is_etf else calc_chips_score(symbol, db),
     }
+
+
+@router.get("/{symbol}/sector-rs")
+def get_sector_rs(symbol: str, db: Session = Depends(get_db)):
+    """計算該 symbol 所屬各 tag（sector）的 20 日相對強度評分（0-100）。"""
+    # 1. 取得該 symbol 的所有 tag
+    tags = db.query(StockTag.tag).filter(StockTag.symbol == symbol).all()
+    if not tags:
+        return {"symbol": symbol, "sectors": []}
+
+    tag_names = [t[0] for t in tags]
+    results = []
+
+    for tag in tag_names:
+        # 2. 找出此 tag 的所有 symbols
+        tag_symbols = db.query(StockTag.symbol).filter(StockTag.tag == tag).all()
+        tag_symbol_list = [s[0] for s in tag_symbols]
+        if not tag_symbol_list:
+            continue
+
+        # 3. 取最近 21 個交易日的收盤價，用 NTH_VALUE 計算 20d RS
+        placeholders = ",".join([f"'{s}'" for s in tag_symbol_list])
+        sql = sa_text(f"""
+            WITH ranked AS (
+                SELECT
+                    symbol,
+                    FIRST_VALUE(close) OVER (
+                        PARTITION BY symbol ORDER BY date DESC
+                    ) AS close_latest,
+                    NTH_VALUE(close, 21) OVER (
+                        PARTITION BY symbol ORDER BY date DESC
+                        ROWS BETWEEN UNBOUNDED PRECEDING AND UNBOUNDED FOLLOWING
+                    ) AS close_20d
+                FROM stock_prices
+                WHERE symbol IN ({placeholders})
+                  AND date IN (
+                      SELECT DISTINCT date FROM stock_prices
+                      ORDER BY date DESC LIMIT 21
+                  )
+            )
+            SELECT symbol, MAX(close_latest) AS close_latest, MAX(close_20d) AS close_20d
+            FROM ranked
+            GROUP BY symbol
+        """)
+        rows = db.execute(sql).fetchall()
+
+        # 4. 計算每支股票的 RS，再取平均
+        rs_values = []
+        for row in rows:
+            close_latest, close_20d = row[1], row[2]
+            if close_latest is not None and close_20d is not None and close_20d != 0:
+                rs = (close_latest - close_20d) / close_20d * 100
+                rs_values.append(rs)
+
+        if not rs_values:
+            continue
+
+        avg_rs = sum(rs_values) / len(rs_values)
+
+        # 5. 轉換為 0-100 分數
+        score = min(100, max(0, round(50 + avg_rs * 2)))
+        results.append({"name": tag, "rs_score": score})
+
+    # 6. 依 rs_score 降序，最多 5 筆
+    results.sort(key=lambda x: x["rs_score"], reverse=True)
+    return {"symbol": symbol, "sectors": results[:5]}
