@@ -240,7 +240,7 @@ def _write_batch(db, batch: list[tuple]) -> None:
         stmt = insert(StockSupplyChain).values(**payload)
         stmt = stmt.on_conflict_do_update(
             index_elements=["symbol"],
-            set_={k: v for k, v in payload.items() if k != "symbol"},
+            set_={k: stmt.excluded[k] for k in payload if k != "symbol"},
         )
         db.execute(stmt)
 
