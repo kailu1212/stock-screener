@@ -32,6 +32,7 @@ from sqlalchemy.dialects.sqlite import insert
 from backend.database import SessionLocal
 from backend.models import Stock, StockSupplyChain, StockTag
 from backend.llm.nvidia_nim import call_nvidia_nim
+from backend.llm.validate import validate_relation
 
 
 # relation 含以下關鍵字 → 節點無效（適用所有方向）
@@ -179,6 +180,10 @@ def validate_nodes(
         if re.match(r'^同業競爭[（：(:]', relation):
             continue
         if direction in ("upstream", "downstream") and any(kw in relation for kw in _COMPETITIVE_KEYWORDS):
+            continue
+        # P3 validate_relation V1
+        if validate_relation(relation, direction) == "drop":
+            logger.debug("validate_relation drop: [%s] %s → %s", direction, sym, relation[:40])
             continue
         cleaned.append(node)
     return cleaned
