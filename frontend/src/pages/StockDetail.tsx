@@ -242,7 +242,7 @@ export function StockDetail() {
             }`}
           >
             <TechnicalScoreCard data={scores?.technical ?? null} loading={scoresLoading} />
-            {scores?.chips !== undefined && (
+            {scores?.chips != null && (
               <ChipsScoreCard data={scores.chips} loading={scoresLoading} />
             )}
           </div>
@@ -290,7 +290,7 @@ export function StockDetail() {
             {/* 基本面 */}
             <div className="bg-[#1a1a2e] rounded-xl p-4 space-y-1">
               <div className="text-xs text-gray-500 mb-1">基本面</div>
-              <div className="text-xs text-gray-400">EPS(TTM) <span className="text-white">{(stock as any).eps_ttm != null ? (stock as any).eps_ttm : '—'}</span></div>
+              <div className="text-xs text-gray-400">EPS(TTM) <span className="text-white">—</span></div>
               <div className="text-xs text-gray-400">本益比 <span className="text-white">{stock.pe != null ? stock.pe.toFixed(1) : '—'}</span></div>
               <div className="text-xs text-gray-400">PB 比 <span className="text-white">{stock.pb_ratio != null ? stock.pb_ratio.toFixed(2) : '—'}</span></div>
               <div className="text-xs text-gray-400">殖利率 <span className="text-white">{stock.dividend_yield != null ? stock.dividend_yield.toFixed(2) + '%' : '—'}</span></div>
@@ -300,8 +300,8 @@ export function StockDetail() {
               <div className="text-xs text-gray-500 mb-1">財務</div>
               <div className="text-xs text-gray-400">毛利率 <span className="text-white">{stock.gross_margin != null ? stock.gross_margin.toFixed(1) + '%' : '—'}</span></div>
               <div className="text-xs text-gray-400">YoY 營收 <span className="text-white">{stock.revenue_yoy != null ? (stock.revenue_yoy > 0 ? '+' : '') + stock.revenue_yoy.toFixed(1) + '%' : '—'}</span></div>
-              <div className="text-xs text-gray-400">營業利益率 <span className="text-white">{(stock as any).op_margin != null ? (stock as any).op_margin.toFixed(1) + '%' : '—'}</span></div>
-              <div className="text-xs text-gray-400">淨利率 <span className="text-white">{(stock as any).net_margin != null ? (stock as any).net_margin.toFixed(1) + '%' : '—'}</span></div>
+              <div className="text-xs text-gray-400">營業利益率 <span className="text-white">—</span></div>
+              <div className="text-xs text-gray-400">淨利率 <span className="text-white">—</span></div>
             </div>
             {/* 公司 */}
             <div className="bg-[#1a1a2e] rounded-xl p-4 space-y-1">
