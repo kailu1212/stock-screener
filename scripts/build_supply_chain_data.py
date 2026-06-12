@@ -235,6 +235,28 @@ def _process_stock(
         result["downstream"] = validate_nodes(result.get("downstream"), stock.symbol, valid_symbols, "downstream")
         result = strip_foundry_from_non_ic(result, stock.symbol, stock.industry)
 
+        # L2 摘要 3 欄（失敗不擋 main result）
+        try:
+            from backend.llm.facts import gather_facts
+            from backend.llm.nvidia_nim import call_nvidia_nim_summary
+            from backend.database import SessionLocal
+            db = SessionLocal()
+            try:
+                facts = gather_facts(db, stock.symbol)
+            finally:
+                db.close()
+            if facts is not None:
+                rate_limiter.wait()
+                summary = call_nvidia_nim_summary(facts)
+                result["competitive_advantage"] = summary.get("competitive_advantage")
+                result["investment_thesis"] = summary.get("investment_thesis")
+                result["risk_factor"] = summary.get("risk_factor")
+        except Exception as e:
+            logger.warning("summary fill failed for %s: %s", stock.symbol, e)
+            result.setdefault("competitive_advantage", None)
+            result.setdefault("investment_thesis", None)
+            result.setdefault("risk_factor", None)
+
     return result
 
 
@@ -252,6 +274,9 @@ def _write_batch(db, batch: list[tuple]) -> None:
             "midstream": result.get("midstream"),
             "downstream": result.get("downstream"),
             "holdings": result.get("holdings"),
+            "competitive_advantage": result.get("competitive_advantage"),
+            "investment_thesis": result.get("investment_thesis"),
+            "risk_factor": result.get("risk_factor"),
             "generated_at": now,
             "model_version": MODEL_VERSION,
         }
