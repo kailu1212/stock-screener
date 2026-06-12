@@ -210,7 +210,7 @@ def get_scores(symbol: str, db: Session = Depends(get_db)):
         raise HTTPException(status_code=404, detail="Stock not found")
     return {
         "technical": calc_technical_score(symbol, db),
-        "chips": None if stock.is_etf else calc_chips_score(symbol, db),
+        "chips": calc_chips_score(symbol, db),
     }
 
 

@@ -220,10 +220,14 @@ def _process_stock(
             else:
                 raise
 
-    # LLM 偶爾把 one_liner 包在 array 裡，強制轉為字串
+    # LLM 偶爾把 one_liner 包在 array/dict 或回傳字串 "null"
     ol = result.get("one_liner")
     if isinstance(ol, list):
         result["one_liner"] = ol[0] if ol else None
+    elif isinstance(ol, dict):
+        result["one_liner"] = ol.get("relation") or ol.get("name") or None
+    elif ol == "null" or ol == "":
+        result["one_liner"] = None
 
     if not stock.is_etf:
         result["upstream"]   = validate_nodes(result.get("upstream"),   stock.symbol, valid_symbols, "upstream")
