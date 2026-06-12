@@ -37,7 +37,6 @@ export function MoneyFlow() {
   const [days, setDays] = useState(5);
   const [data, setData] = useState<SectorFlow[]>([]);
   const [loading, setLoading] = useState(false);
-  const [syncing, setSyncing] = useState(false);
   const [lastUpdated, setLastUpdated] = useState<string | null>(null);
 
   const load = async (d: number) => {
@@ -70,19 +69,6 @@ export function MoneyFlow() {
   const handleDaysChange = (d: number) => {
     setDays(d);
     load(d);
-  };
-
-  const isBeforeChipsTime = () => {
-    const now = new Date();
-    const tst = new Date(now.toLocaleString('en-US', { timeZone: 'Asia/Taipei' }));
-    return tst.getHours() < 16;
-  };
-
-  const handleFillHistory = async () => {
-    setSyncing(true);
-    await syncApi.chipsHistoryAll();
-    // 背景作業約 3-4 小時，僅提示啟動，不等待完成
-    setTimeout(() => setSyncing(false), 3000);
   };
 
   // 用 80 百分位當 Bar 上限，避免極端值把其他族群壓縮到看不見
@@ -126,14 +112,6 @@ export function MoneyFlow() {
             </button>
           ))}
         </div>
-        <button
-          onClick={handleFillHistory}
-          disabled={syncing || isBeforeChipsTime()}
-          className="px-3 py-1 text-xs rounded border border-[#3a3a5a] text-gray-400 hover:border-yellow-500 hover:text-yellow-400 disabled:opacity-50 disabled:cursor-not-allowed transition-colors"
-          title={isBeforeChipsTime() ? '每日 16:00 後才可補歷史（避免抓到不完整資料）' : '補齊全市場近 20 個交易日三大法人資料（背景執行，約 3-4 小時）'}
-        >
-          {syncing ? '✅ 已送出...' : isBeforeChipsTime() ? '📥 補歷史（16:00 後開放）' : '📥 補歷史'}
-        </button>
       </div>
 
       {loading ? (
@@ -144,7 +122,6 @@ export function MoneyFlow() {
           <div className="text-xs text-gray-600">
             TWSE 三大法人資料每日約 15:30 發布，系統將於 <span className="text-gray-400">16:00</span> 自動更新
           </div>
-          <div className="text-xs text-gray-600">首次使用請於 16:00 後點「📥 補歷史」補齊全市場近 20 個交易日資料</div>
         </div>
       ) : (
         <div className="flex flex-col gap-4">

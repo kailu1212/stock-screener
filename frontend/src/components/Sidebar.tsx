@@ -14,7 +14,6 @@ export function Sidebar() {
   const navigate = useNavigate();
   const location = useLocation();
   const [syncing, setSyncing] = useState(false);
-  const [historysyncing, setHistorysyncing] = useState(false);
   const [overlayOpen, setOverlayOpen] = useState(false);
 
   const isStockPage = location.pathname.startsWith('/stock/');
@@ -28,12 +27,6 @@ export function Sidebar() {
     setSyncing(true);
     await syncApi.prices();
     setTimeout(() => setSyncing(false), 5000);
-  };
-
-  const handleHistorySync = async () => {
-    setHistorysyncing(true);
-    await syncApi.historyAll();
-    setTimeout(() => setHistorysyncing(false), 3000);
   };
 
   const linkClass = ({ isActive }: { isActive: boolean }) =>
@@ -133,13 +126,6 @@ export function Sidebar() {
             >
               {syncing ? '更新中...' : isAfterClose() ? '🔄 手動刷新股價' : '🔄 13:35 後可刷新'}
             </button>
-            <button
-              onClick={handleHistorySync}
-              disabled={historysyncing}
-              className="w-full bg-[#2a2a4a] text-gray-300 text-xs py-1.5 rounded-md hover:bg-[#3a3a6a] disabled:opacity-50 transition-colors"
-            >
-              {historysyncing ? '補齊中...' : '📊 補齊歷史 K 線'}
-            </button>
           </div>
         </aside>
       </>
@@ -170,14 +156,6 @@ export function Sidebar() {
           className="w-full bg-[#7c83fd] text-white text-xs py-1.5 rounded-md hover:opacity-90 disabled:opacity-50 disabled:cursor-not-allowed transition-opacity"
         >
           {syncing ? '更新中...' : isAfterClose() ? '🔄 手動刷新股價' : '🔄 13:35 後可刷新股價'}
-        </button>
-        <button
-          onClick={handleHistorySync}
-          disabled={historysyncing}
-          title="補齊全市場近 3 個月歷史 K 線，供 MA/KD/RSI 計算，約需 18 分鐘"
-          className="w-full bg-[#2a2a4a] text-gray-300 text-xs py-1.5 rounded-md hover:bg-[#3a3a6a] disabled:opacity-50 transition-colors"
-        >
-          {historysyncing ? '補齊中...' : '📊 補齊歷史 K 線'}
         </button>
       </div>
     </aside>
