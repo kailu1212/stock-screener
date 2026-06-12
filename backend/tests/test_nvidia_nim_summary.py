@@ -16,7 +16,7 @@ def _fake_response(content: dict):
 
 
 def test_call_nvidia_nim_summary_parses_three_fields(monkeypatch):
-    monkeypatch.setenv("NVIDIA_API_KEY", "fake")
+    monkeypatch.setattr(nvidia_nim, "_API_KEY", "fake")
     fake = _fake_response({
         "competitive_advantage": "液冷散熱模組可整合 CDU 系統。",
         "investment_thesis": "AI 伺服器水冷規格升級帶動 ASP。",
@@ -34,7 +34,7 @@ def test_call_nvidia_nim_summary_parses_three_fields(monkeypatch):
 
 
 def test_call_nvidia_nim_summary_accepts_null_fields(monkeypatch):
-    monkeypatch.setenv("NVIDIA_API_KEY", "fake")
+    monkeypatch.setattr(nvidia_nim, "_API_KEY", "fake")
     fake = _fake_response({
         "competitive_advantage": "液冷散熱模組可整合 CDU 系統。",
         "investment_thesis": None,
