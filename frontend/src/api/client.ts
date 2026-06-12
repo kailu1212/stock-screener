@@ -218,6 +218,7 @@ export interface ChipsScore {
   indicators?: {
     foreign_5d?: number;
     trust_5d?: number;
+    dealer_5d?: number;
     margin_balance?: number | null;
     margin_change_pct?: number | null;
     margin_signal?: 'NEUTRAL' | 'CLEAN_CHIPS' | 'MARGIN_PILE_UP' | 'MARGIN_UP';

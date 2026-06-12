@@ -62,7 +62,7 @@ export function ChipsScoreCard({ data, loading }: Props) {
       {ind && (
         <div className="space-y-1">
           <div className="text-[10px] text-gray-500 font-semibold tracking-wide mb-1">
-            📊 5日主力鎖碼（本週累積）
+            📊 5日三大法人鎖碼（本週累積）
           </div>
           <div className="border-t border-[#2a2a4a]" />
 
@@ -86,6 +86,18 @@ export function ChipsScoreCard({ data, loading }: Props) {
               </span>
               <span className={`font-mono font-semibold ${ind.trust_5d >= 0 ? 'text-green-400' : 'text-red-400'}`}>
                 {fmtLots(ind.trust_5d)} 張
+              </span>
+            </div>
+          )}
+
+          {/* 自營（純顯示，不計分）*/}
+          {ind.dealer_5d != null && (
+            <div className="flex items-center justify-between text-[11px] py-0.5">
+              <span className="text-gray-400">
+                {dotColor(ind.dealer_5d)} 自營 5D
+              </span>
+              <span className={`font-mono font-semibold ${ind.dealer_5d >= 0 ? 'text-green-400' : 'text-red-400'}`}>
+                {fmtLots(ind.dealer_5d)} 張
               </span>
             </div>
           )}
@@ -118,8 +130,9 @@ export function ChipsScoreCard({ data, loading }: Props) {
 
       {/* Summary reasons */}
       {data.reasons.length > 0 && (
-        <div className="text-[10px] text-gray-400 leading-relaxed">
-          💡 {data.reasons.join('；')}
+        <div className="text-[10px] text-gray-400 leading-relaxed space-y-0.5">
+          <div>💡 {data.reasons.join('；')}</div>
+          <div className="text-gray-600">※ 自營商僅供趨勢觀測，不計入分數權重。</div>
         </div>
       )}
     </div>

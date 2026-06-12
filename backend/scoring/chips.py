@@ -26,8 +26,11 @@ def calc_chips_score(symbol: str, db: Session) -> dict:
     foreign_buy_days  = sum(1 for c in recent5 if (c.foreign_net or 0) > 0)
     trust_buy_days    = sum(1 for c in recent5 if (c.trust_net   or 0) > 0)
 
+    dealer_5d_shares = sum(c.dealer_net or 0 for c in recent5)
+
     foreign_5d = round(foreign_5d_shares / 1000)
     trust_5d   = round(trust_5d_shares   / 1000)
+    dealer_5d  = round(dealer_5d_shares  / 1000)
 
     if foreign_5d_shares > 0 and foreign_buy_days >= 4:
         score += 20
@@ -80,6 +83,7 @@ def calc_chips_score(symbol: str, db: Session) -> dict:
         "indicators": {
             "foreign_5d": foreign_5d,
             "trust_5d": trust_5d,
+            "dealer_5d": dealer_5d,
             "margin_balance": margin_balance,
             "margin_change_pct": margin_change_pct,
             "margin_signal": margin_signal,
