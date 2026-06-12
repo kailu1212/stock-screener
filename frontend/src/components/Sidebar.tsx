@@ -14,6 +14,7 @@ export function Sidebar() {
   const navigate = useNavigate();
   const location = useLocation();
   const [syncing, setSyncing] = useState(false);
+  const [chipsSyncing, setChipsSyncing] = useState(false);
   const [overlayOpen, setOverlayOpen] = useState(false);
 
   const isStockPage = location.pathname.startsWith('/stock/');
@@ -27,6 +28,12 @@ export function Sidebar() {
     setSyncing(true);
     await syncApi.prices();
     setTimeout(() => setSyncing(false), 5000);
+  };
+
+  const handleChipsSync = async () => {
+    setChipsSyncing(true);
+    await syncApi.chips();
+    setTimeout(() => setChipsSyncing(false), 5000);
   };
 
   const linkClass = ({ isActive }: { isActive: boolean }) =>
@@ -126,6 +133,14 @@ export function Sidebar() {
             >
               {syncing ? '更新中...' : isAfterClose() ? '🔄 手動刷新股價' : '🔄 13:35 後可刷新'}
             </button>
+            <button
+              onClick={handleChipsSync}
+              disabled={chipsSyncing || !isAfterClose()}
+              title={isAfterClose() ? '立即更新今日三大法人籌碼與資金流向（約 30 秒）' : '16:00 後 TWSE 籌碼才發布，屆時可手動更新'}
+              className="w-full bg-[#2a2a4a] text-gray-300 text-xs py-1.5 rounded-md hover:bg-[#3a3a5a] disabled:opacity-50 disabled:cursor-not-allowed transition-colors"
+            >
+              {chipsSyncing ? '更新中...' : isAfterClose() ? '📊 刷新籌碼' : '📊 13:35 後可刷新'}
+            </button>
           </div>
         </aside>
       </>
@@ -156,6 +171,14 @@ export function Sidebar() {
           className="w-full bg-[#7c83fd] text-white text-xs py-1.5 rounded-md hover:opacity-90 disabled:opacity-50 disabled:cursor-not-allowed transition-opacity"
         >
           {syncing ? '更新中...' : isAfterClose() ? '🔄 手動刷新股價' : '🔄 13:35 後可刷新股價'}
+        </button>
+        <button
+          onClick={handleChipsSync}
+          disabled={chipsSyncing || !isAfterClose()}
+          title={isAfterClose() ? '立即更新今日三大法人籌碼與資金流向（約 30 秒）' : '16:00 後 TWSE 籌碼才發布，屆時可手動更新'}
+          className="w-full bg-[#2a2a4a] text-gray-300 text-xs py-1.5 rounded-md hover:bg-[#3a3a5a] disabled:opacity-50 disabled:cursor-not-allowed transition-colors"
+        >
+          {chipsSyncing ? '更新中...' : isAfterClose() ? '📊 刷新籌碼' : '📊 13:35 後可刷新'}
         </button>
       </div>
     </aside>

@@ -45,6 +45,7 @@ export const watchlistApi = {
 export const syncApi = {
   status: (syncType?: string) => api.get<SyncStatus[]>('/sync/status', { params: syncType ? { sync_type: syncType } : {} }).then(r => r.data),
   prices: () => api.post('/sync/prices').then(r => r.data),
+  chips: () => api.post('/sync/chips').then(r => r.data),
   trigger: () => api.post('/sync/trigger').then(r => r.data),
   chipsHistory: () => api.post('/sync/chips-history').then(r => r.data),
   chipsHistoryAll: () => api.post('/sync/chips-history-all').then(r => r.data),
