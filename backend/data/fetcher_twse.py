@@ -81,7 +81,7 @@ def fetch_all_prices_today() -> list[dict]:
                 "high": _parse_float(row.get("h")),
                 "low": _parse_float(row.get("l")),
                 "close": close_val,
-                "volume": _parse_int(row.get("v")),
+                "volume": _parse_int(row.get("v")) * 1000,  # mis.twse.com.tw v 單位是千股，轉換為股
             })
 
     return result
