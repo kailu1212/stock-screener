@@ -58,6 +58,8 @@ export interface ScreenerParams {
   max_kd_k: number;
   min_rsi: number;
   max_rsi: number;
+  rsi_was_oversold: boolean;
+  rsi_rising: boolean;
   min_quality_score: number;
   min_activity_score: number;
   min_revenue_yoy_3m_avg: number;

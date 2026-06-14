@@ -75,6 +75,7 @@ def calc_screener_signals(prices: list) -> dict:
             "above_ma20": None, "above_ma60": None,
             "ma20_val": None, "ma60_val": None,
             "kd_k": None, "rsi14": None,
+            "rsi_was_oversold": False, "rsi_rising": False,
         }
 
     closes = [float(p.close) for p in prices]
@@ -86,19 +87,24 @@ def calc_screener_signals(prices: list) -> dict:
     ma20 = sum(closes[-20:]) / min(n, 20) if n >= 20 else None
     ma60 = sum(closes[-60:]) / min(n, 60) if n >= 60 else None
 
-    # RSI14（Wilder 平滑法）
+    # RSI14（Wilder 平滑法）—— 保留完整序列供方向判斷
     rsi14 = None
+    rsi_series: list[float] = []
     if n >= 15:
         deltas = [closes[i] - closes[i - 1] for i in range(1, n)]
         avg_gain = sum(max(d, 0) for d in deltas[:14]) / 14
         avg_loss = sum(max(-d, 0) for d in deltas[:14]) / 14
+        def _rsi(g, l): return 100.0 if l == 0 else 100 - 100 / (1 + g / l)
+        rsi_series.append(_rsi(avg_gain, avg_loss))
         for d in deltas[14:]:
             avg_gain = (avg_gain * 13 + max(d, 0)) / 14
             avg_loss = (avg_loss * 13 + max(-d, 0)) / 14
-        if avg_loss == 0:
-            rsi14 = 100.0
-        else:
-            rsi14 = 100 - 100 / (1 + avg_gain / avg_loss)
+            rsi_series.append(_rsi(avg_gain, avg_loss))
+        rsi14 = rsi_series[-1]
+
+    # RSI 方向訊號
+    rsi_was_oversold = (min(rsi_series[-10:]) < 30) if len(rsi_series) >= 10 else False
+    rsi_rising = (rsi_series[-1] > rsi_series[-6]) if len(rsi_series) >= 6 else False
 
     # KD %K（9 期，Wilder 平滑，與 pandas_ta 行為一致）
     kd_k = None
@@ -147,4 +153,6 @@ def calc_screener_signals(prices: list) -> dict:
         "ma60_val": round(ma60, 2) if ma60 is not None else None,
         "kd_k": kd_k,
         "rsi14": rsi14,
+        "rsi_was_oversold": rsi_was_oversold,
+        "rsi_rising": rsi_rising,
     }

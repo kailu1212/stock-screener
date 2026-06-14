@@ -32,6 +32,8 @@ class ScreenerParams(BaseModel):
     max_kd_k: float = 100.0
     min_rsi: float = 0.0
     max_rsi: float = 100.0
+    rsi_was_oversold: bool = False  # 近 10 日內曾觸 RSI < 30
+    rsi_rising: bool = False        # 今日 RSI > 5 日前 RSI（方向向上）
 
     # 品質分下限（0 = 不限）
     min_quality_score: int = 0
@@ -178,6 +180,10 @@ def run_pipeline(stocks: list[dict], params: ScreenerParams, db: Session | None 
         if rsi is not None:
             if rsi < params.min_rsi or rsi > params.max_rsi:
                 continue
+        if params.rsi_was_oversold and not s.get("rsi_was_oversold", False):
+            continue
+        if params.rsi_rising and not s.get("rsi_rising", False):
+            continue
             # 日均量 & 量比
         if params.min_avg_volume > 0:
             avol = s.get("avg_volume_20d")

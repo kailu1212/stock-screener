@@ -131,6 +131,8 @@ def run_screener(params: ScreenerParams, db: Session = Depends(get_db)):
         above_ma60       = signals["above_ma60"]
         kd_k             = signals["kd_k"]
         rsi14            = signals["rsi14"]
+        rsi_was_oversold = signals["rsi_was_oversold"]
+        rsi_rising       = signals["rsi_rising"]
 
         # Revenue YoY derived signals
         yoy_hist = yoy_history.get(symbol, [])
@@ -179,6 +181,8 @@ def run_screener(params: ScreenerParams, db: Session = Depends(get_db)):
             "above_ma60": above_ma60,
             "kd_k": kd_k,
             "rsi14": rsi14,
+            "rsi_was_oversold": rsi_was_oversold,
+            "rsi_rising": rsi_rising,
             **chips_summary,
             "avg_volume_20d":       avg_volume_20d,
             "volume_ratio_20d":     volume_ratio_20d,

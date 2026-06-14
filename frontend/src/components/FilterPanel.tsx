@@ -41,6 +41,8 @@ const EMPTY_PARAMS: ScreenerParams = {
   max_kd_k: NO_LIMIT_KD,
   min_rsi: 0,
   max_rsi: 100,
+  rsi_was_oversold: false,
+  rsi_rising: false,
   min_quality_score: 0,
   min_activity_score: 0,
   min_revenue_yoy_3m_avg: 0,
@@ -96,9 +98,9 @@ const PRESETS: Preset[] = [
   },
   {
     label: 'RSI 超賣反彈',
-    desc: 'RSI 介於 30~50：低於 30 是超賣區（跌過頭），回升到 30~50 表示開始反彈但尚未超買，是常見的低接切入點。',
-    params: { min_rsi: 30, max_rsi: 50 },
-    tags: ['RSI 30 ~ 50'],
+    desc: 'RSI 介於 30~50：低於 30 是超賣區（跌過頭），回升到 30~50 表示開始反彈但尚未超買，是常見的低接切入點。雙重驗證：近10日內曾真實跌破30（確認洗盤）＋今日RSI高於5日前（方向已翻多），精準排除下跌途中路過的假訊號。',
+    params: { min_rsi: 30, max_rsi: 50, rsi_was_oversold: true, rsi_rising: true },
+    tags: ['RSI 30 ~ 50', '曾觸超賣 <30', 'RSI方向向上'],
   },
   {
     label: '艾蜜莉定存股',
