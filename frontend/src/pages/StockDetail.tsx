@@ -290,7 +290,7 @@ export function StockDetail() {
             {/* 基本面 */}
             <div className="bg-[#1a1a2e] rounded-xl p-4 space-y-1">
               <div className="text-xs text-gray-500 mb-1">基本面</div>
-              <div className="text-xs text-gray-400">EPS(TTM) <span className="text-white">—</span></div>
+              <div className="text-xs text-gray-400">EPS(TTM) <span className="text-white">{stock.eps_forecast != null ? stock.eps_forecast.toFixed(2) : '—'}</span></div>
               <div className="text-xs text-gray-400">本益比 <span className="text-white">{stock.pe != null ? stock.pe.toFixed(1) : '—'}</span></div>
               <div className="text-xs text-gray-400">PB 比 <span className="text-white">{stock.pb_ratio != null ? stock.pb_ratio.toFixed(2) : '—'}</span></div>
               <div className="text-xs text-gray-400">殖利率 <span className="text-white">{stock.dividend_yield != null ? stock.dividend_yield.toFixed(2) + '%' : '—'}</span></div>
@@ -349,11 +349,14 @@ export function StockDetail() {
           )}
 
           {mobileTab === 'chips' && (
-            <MobileChips stock={stock} />
+            <ChipsScoreCard data={scores?.chips ?? null} loading={scoresLoading} />
           )}
 
           {mobileTab === 'technical' && (
-            <MobileTechnical stock={stock} />
+            <div className="flex flex-col gap-3">
+              <TechnicalScoreCard data={scores?.technical ?? null} loading={scoresLoading} />
+              <SectorRSCard data={sectorRSData} loading={sectorRSLoading} />
+            </div>
           )}
 
           {mobileTab === 'company' && (
@@ -422,48 +425,3 @@ function MobileFundamental({ stock }: { stock: StockDetailType }) {
   );
 }
 
-function MobileChips({ stock }: { stock: StockDetailType }) {
-  const evalPct = stock.activity_score ?? null;
-  const fmtLots = (v: number | null | undefined) =>
-    v == null ? '-' : `${Math.round(v / 1000).toLocaleString()} 張`;
-  const netColor = (v: number | null | undefined) =>
-    v == null ? 'text-gray-500' : v > 0 ? 'text-red-400' : v < 0 ? 'text-green-400' : 'text-gray-400';
-  return (
-    <div className="flex flex-col">
-      {evalPct != null && (
-        <div className={`mb-3 text-center p-3 rounded-lg border ${
-          evalPct >= 75 ? 'bg-orange-500/10 border-orange-500/30' : evalPct >= 50 ? 'bg-yellow-500/10 border-yellow-500/20' : 'bg-[#1a1a2e] border-[#2a2a4a]'
-        }`}>
-          <div className="text-gray-400 text-xs mb-0.5">活躍評分</div>
-          <div className={`text-3xl font-bold font-mono ${evalPct >= 75 ? 'text-orange-300' : evalPct >= 55 ? 'text-orange-400' : 'text-gray-400'}`}>
-            {evalPct}
-          </div>
-        </div>
-      )}
-      <SectionTitle>三大法人 {stock.chips_date && <span className="text-gray-600 normal-case">（{stock.chips_date.slice(5).replace('-', '/')}）</span>}</SectionTitle>
-      <MetaRow label="外資" value={fmtLots(stock.foreign_net_today)} color={netColor(stock.foreign_net_today)} />
-      <MetaRow label="投信" value={fmtLots(stock.trust_net_today)} color={netColor(stock.trust_net_today)} />
-      <MetaRow label="自營商" value={fmtLots(stock.dealer_net_today)} color={netColor(stock.dealer_net_today)} />
-      <SectionTitle>融資融券</SectionTitle>
-      <MetaRow label="融資餘額" value={stock.margin_balance != null ? `${stock.margin_balance.toLocaleString()} 張` : '-'} />
-      <MetaRow label="券資比" value={stock.margin_ratio != null ? `${stock.margin_ratio.toFixed(1)}%` : '-'} />
-      <MetaRow label="融資增減%" value={stock.margin_change_pct != null ? `${stock.margin_change_pct > 0 ? '+' : ''}${stock.margin_change_pct}%` : '-'} color={stock.margin_change_pct == null ? undefined : stock.margin_change_pct <= -5 ? 'text-green-400' : stock.margin_change_pct >= 5 ? 'text-red-400' : undefined} />
-    </div>
-  );
-}
-
-function MobileTechnical({ stock }: { stock: StockDetailType }) {
-  return (
-    <div className="flex flex-col">
-      <SectionTitle>均線位置</SectionTitle>
-      <MetaRow label="站上月線 MA20" value={stock.above_ma20 ? '✓ 是' : '✗ 否'} color={stock.above_ma20 ? 'text-green-400' : 'text-red-400'} />
-      <MetaRow label="站上季線 MA60" value={stock.above_ma60 ? '✓ 是' : '✗ 否'} color={stock.above_ma60 ? 'text-green-400' : 'text-red-400'} />
-      <SectionTitle>量能</SectionTitle>
-      <MetaRow label="今日成交量" value={stock.volume_today != null ? `${Math.round(stock.volume_today / 1000).toLocaleString()} 張` : '-'} />
-      <MetaRow label="量比 (vs MA5)" value={stock.volume_ratio != null ? `${stock.volume_ratio.toFixed(2)} x` : '-'} color={stock.volume_ratio == null ? undefined : stock.volume_ratio >= 2 ? 'text-yellow-400' : stock.volume_ratio >= 1.5 ? 'text-yellow-300' : undefined} />
-      <SectionTitle>指標</SectionTitle>
-      <MetaRow label="KD（K值）" value={stock.kd_k != null ? stock.kd_k.toFixed(1) : '-'} />
-      <MetaRow label="RSI（14日）" value={stock.rsi14 != null ? stock.rsi14.toFixed(1) : '-'} color={stock.rsi14 == null ? undefined : stock.rsi14 >= 70 ? 'text-red-400' : stock.rsi14 <= 30 ? 'text-green-400' : undefined} />
-    </div>
-  );
-}

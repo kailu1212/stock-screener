@@ -133,6 +133,8 @@ def get_stock_detail(symbol: str, db: Session = Depends(get_db)):
         "price": latest_price,
         "pe": pe,
         "eps_forecast": eps,
+        "pb_ratio": latest_eps.pb_ratio if latest_eps else None,
+        "dividend_yield": latest_eps.dividend_yield if latest_eps else None,
         "gross_margin": latest_gm.gross_margin if latest_gm else None,
         "revenue_yoy": latest_rev.revenue_yoy if latest_rev else None,
         "chips_date": chips_date,
