@@ -1,5 +1,5 @@
 import { useState, useEffect } from 'react';
-import { useLocation, useNavigate } from 'react-router-dom';
+import { useLocation, useNavigate, useSearchParams } from 'react-router-dom';
 import { FilterPanel } from '../components/FilterPanel';
 import { StepIndicator } from '../components/StepIndicator';
 import { StockTable } from '../components/StockTable';
@@ -38,7 +38,13 @@ function loadCache(): { params: ScreenerParams; result: ScreenerResult } | null 
 export function Scanner() {
   const location = useLocation();
   const navigate = useNavigate();
+  const [searchParams] = useSearchParams();
   const isReset = (location.state as any)?.reset === true;
+
+  const [tags, setTags] = useState<string[]>(() => {
+    const t = searchParams.get('tags');
+    return t ? t.split(',').map(s => s.trim()).filter(Boolean) : [];
+  });
 
   const cached = isReset ? null : loadCache();
   const [result, setResult] = useState<ScreenerResult | null>(cached?.result ?? null);

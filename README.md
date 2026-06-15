@@ -12,6 +12,7 @@
 - **外資評等**：鉅亨網 QFII Factset 評等，含歷史升降評事件、目標價追蹤
 - **觀察清單**：加入追蹤、批次刪除、多清單管理
 - **個股詳情 2.0**：三欄戰術面板，全寬 K 線（MA/KD/RSI/MACD）+ 錨定分頁 + 產業供應鏈 + 族群 RS + 外資評等
+- **AI 摘要資訊（L2）**：競爭優勢 / 投資邏輯 / 風險因素 三欄 LLM 分析，首次開啟個股時 on-demand 觸發背景生成
 - **手機支援**：RWD 響應式介面，底部導覽列，篩選面板可收合
 
 ## 資料來源
@@ -27,7 +28,8 @@
 | USD/TWD 匯率 | 台灣銀行牌告匯率（免費） |
 | 股息行事曆 | TWSE 公開資料（免費） |
 | 外資 Factset 評等 | 鉅亨網（curl_cffi 模擬 Chrome，免費） |
-| 產業供應鏈 AI 摘要 | 預生成後存入 DB（本地 LLM） |
+| 產業供應鏈節點（L3） | 季度批次預生成後存入 DB（NVIDIA NIM `qwen/qwen3.5-122b-a10b`） |
+| AI 摘要（L2：競爭優勢 / 投資邏輯 / 風險因素） | On-demand 觸發背景生成（NVIDIA NIM） |
 
 ## 快速開始
 
@@ -89,7 +91,7 @@ frontend/
     components/
       stock-detail/  TechnicalScoreCard / ChipsScoreCard / SectorRSCard /
                      SupplyChainPanel / SupplyChainMap / OneLinerCard /
-                     AnalystRatingsBlock / HoldingsList
+                     AISummaryCard / AnalystRatingsBlock / HoldingsList
     hooks/           useStockScores / useSectorRS / useSupplyChain / useGlobalMarket
     api/             client.ts（Axios，統一 API interface）
 
@@ -98,8 +100,10 @@ backend/
                      global_market / calendar / sync / watchlist
   data/              fetcher_twse / fetcher_finmind / fetcher_yfinance /
                      fetcher_cnyes / fetcher_calendar / sync.py
+  llm/               facts.py（事實層收集）/ nvidia_nim.py（NIM 呼叫 + prompt）/
+                     on_demand.py（背景觸發 + 並發保護）
   indicators/        技術指標計算（MA、KD、RSI、MACD）
-  screener/          三步驟選股 pipeline + 評分系統
+  screener/          三步驟選股 pipeline + 評分系統（ADR-001：不得 import L2/L3 欄位）
   models.py          SQLAlchemy ORM（Stock / StockPrice / Chip / Fundamental /
                      StockTag / StockSupplyChain / AnalystRating / ...）
 
@@ -128,6 +132,39 @@ monitor_sync.sh      收盤後自動同步腳本
 │ 公司資訊（品質評分 / 基本面 / 財務 / 公司資料）4 欄橫排      │
 └──────────────────────────────────────────────────────────────┘
 ```
+
+## AI 摘要資訊（L2）
+
+個股詳情頁「AI 摘要資訊」面板顯示 3 欄 LLM 分析（50–120 字）：競爭優勢、投資邏輯、風險因素，搭配淺天藍（sky-400）邊框與「AI 生成內容，僅供參考」免責聲明。供應鏈節點面板（橘色 orange-300）為 L3，與 AI 摘要並列但視覺區隔。
+
+### 信任分級
+
+| 等級 | 內容 | 信賴度 | 用途 |
+|---|---|---|---|
+| L1 | 客觀資料（價量、籌碼、財報） | 100% | 評分、排名、篩選 |
+| L2 | `competitive_advantage` / `investment_thesis` / `risk_factor` | 70–95% | **僅展示** |
+| L3 | `upstream` / `midstream` / `downstream` / `tags` / `one_liner` | 70–95% | **僅展示** |
+
+> **ADR-001**：L2/L3 欄位禁止 import 至 `backend/scoring/`、`backend/screener/` 等模組。詳見 `.claude/context/db.md` 末段。
+
+### On-demand 觸發流程
+
+```
+GET /api/stocks/{symbol}/supply-chain
+  ├─ DB 已有完整 3 欄 → 直接回傳
+  └─ DB 缺欄位 → fire daemon thread → 立即回傳目前狀態
+                  └─ on_demand._fill_ai_summary()
+                      ├─ in-flight lock（避免並發重複呼叫）
+                      ├─ facts.gather_facts(db, symbol)  ← 撈取事實層 input
+                      ├─ nvidia_nim.call_nvidia_nim_summary(facts)
+                      └─ _upsert_summary()  ← 寫入 3 欄 + 保留 model_version
+```
+
+關鍵設計：
+- **不阻塞 request**：API 立即回，背景 thread 慢慢生成
+- **並發保護**：`threading.Lock` + `_in_flight: set[str]` 防同一 symbol 被多次觸發
+- **季度批次同寫**：`scripts/build_supply_chain_data.py` 跑全市場時一併寫入這 3 欄
+- **model_version 規則**：手動匯入記 `'manual'`，批次預設跳過；on-demand fill 不覆蓋 `'manual'`
 
 ## 外部存取（Cloudflare Tunnel）
 

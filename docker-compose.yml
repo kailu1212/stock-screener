@@ -25,6 +25,15 @@ services:
       - backend
     restart: unless-stopped
 
+  sqlite-web:
+    image: coleifer/sqlite-web
+    ports:
+      - "8080:8080"
+    volumes:
+      - sqlite_data:/data
+    command: sqlite_web -H 0.0.0.0 /data/stock_screener.db
+    restart: unless-stopped
+
   nginx:
     image: nginx:alpine
     ports:
