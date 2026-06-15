@@ -7,16 +7,13 @@ from typing import Optional
 from sqlalchemy import desc
 from sqlalchemy.orm import Session
 
-from backend.models import Stock, Fundamental, Chip, StockSupplyChain
+from backend.models import Stock, Fundamental, Chip
 
 
 def gather_facts(db: Session, symbol: str) -> Optional[dict]:
     stock = db.query(Stock).filter_by(symbol=symbol).first()
     if stock is None:
         return None
-
-    sc = db.query(StockSupplyChain).filter_by(symbol=symbol).first()
-    tags = (sc.tags if sc and sc.tags else [])
 
     latest_fund = (
         db.query(Fundamental)
@@ -32,7 +29,6 @@ def gather_facts(db: Session, symbol: str) -> Optional[dict]:
         "name": stock.name,
         "industry": stock.industry,
         "market": stock.market,
-        "tags": tags,
         "latest_revenue_yoy": latest_revenue_yoy,
         "foreign_buy_streak": _foreign_buy_streak(db, symbol),
     }
