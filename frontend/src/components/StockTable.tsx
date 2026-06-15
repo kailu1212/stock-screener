@@ -59,7 +59,7 @@ const pctColor = (v: number | null) =>
 export function StockTable({ data, watchLists, onAddWatchlist }: Props) {
   const [sorting, setSorting] = useState<SortingState>([]);
   const [pickerSymbol, setPickerSymbol] = useState<string | null>(null);
-  const [pickerPos, setPickerPos] = useState<{ x: number; y: number } | null>(null);
+  const [pickerPos, setPickerPos] = useState<{ x: number; yBottom: number; yTop: number } | null>(null);
   const navigate = useNavigate();
 
   const columns = [
@@ -220,19 +220,24 @@ export function StockTable({ data, watchLists, onAddWatchlist }: Props) {
                   handleAdd(lists[0] ?? '預設');
                 } else {
                   const rect = e.currentTarget.getBoundingClientRect();
-                  setPickerPos({ x: rect.right, y: rect.bottom });
+                  setPickerPos({ x: rect.right, yBottom: rect.bottom, yTop: rect.top });
                   setPickerSymbol(isOpen ? null : sym);
                 }
               }}
             >
               ⭐加入
             </button>
-            {isOpen && pickerPos && (
+            {isOpen && pickerPos && (() => {
+              const menuH = lists.length * 32 + 8;
+              const openUp = pickerPos.yBottom + menuH > window.innerHeight - 8;
+              return (
               <div
                 style={{
                   position: 'fixed',
                   left: pickerPos.x,
-                  top: pickerPos.y + 4,
+                  ...(openUp
+                    ? { bottom: window.innerHeight - pickerPos.yTop + 4 }
+                    : { top: pickerPos.yBottom + 4 }),
                   zIndex: 9999,
                   transform: 'translateX(-100%)',
                 }}
@@ -249,7 +254,8 @@ export function StockTable({ data, watchLists, onAddWatchlist }: Props) {
                   </button>
                 ))}
               </div>
-            )}
+              );
+            })()}
           </div>
         );
       },
