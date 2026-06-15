@@ -10,6 +10,12 @@ function isAfterClose() {
   return tst.getHours() > 13 || (tst.getHours() === 13 && tst.getMinutes() >= 35);
 }
 
+function isAfterChipsRelease() {
+  const now = new Date();
+  const tst = new Date(now.toLocaleString('en-US', { timeZone: 'Asia/Taipei' }));
+  return tst.getHours() >= 16;
+}
+
 export function Sidebar() {
   const navigate = useNavigate();
   const location = useLocation();
@@ -135,11 +141,11 @@ export function Sidebar() {
             </button>
             <button
               onClick={handleChipsSync}
-              disabled={chipsSyncing || !isAfterClose()}
-              title={isAfterClose() ? '立即更新今日三大法人籌碼與資金流向（約 30 秒）' : '16:00 後 TWSE 籌碼才發布，屆時可手動更新'}
+              disabled={chipsSyncing || !isAfterChipsRelease()}
+              title={isAfterChipsRelease() ? '立即更新今日三大法人籌碼與資金流向（約 30 秒）' : '16:00 後 TWSE 籌碼才發布，屆時可手動更新'}
               className="w-full bg-[#2a2a4a] text-gray-300 text-xs py-1.5 rounded-md hover:bg-[#3a3a5a] disabled:opacity-50 disabled:cursor-not-allowed transition-colors"
             >
-              {chipsSyncing ? '更新中...' : isAfterClose() ? '📊 手動刷新籌碼' : '📊 13:35 後可刷新'}
+              {chipsSyncing ? '更新中...' : isAfterChipsRelease() ? '📊 手動刷新籌碼' : '📊 16:00 後可刷新'}
             </button>
           </div>
         </aside>
@@ -174,11 +180,11 @@ export function Sidebar() {
         </button>
         <button
           onClick={handleChipsSync}
-          disabled={chipsSyncing || !isAfterClose()}
-          title={isAfterClose() ? '立即更新今日三大法人籌碼與資金流向（約 30 秒）' : '16:00 後 TWSE 籌碼才發布，屆時可手動更新'}
+          disabled={chipsSyncing || !isAfterChipsRelease()}
+          title={isAfterChipsRelease() ? '立即更新今日三大法人籌碼與資金流向（約 30 秒）' : '16:00 後 TWSE 籌碼才發布，屆時可手動更新'}
           className="w-full bg-[#2a2a4a] text-gray-300 text-xs py-1.5 rounded-md hover:bg-[#3a3a5a] disabled:opacity-50 disabled:cursor-not-allowed transition-colors"
         >
-          {chipsSyncing ? '更新中...' : isAfterClose() ? '📊 手動刷新籌碼' : '📊 13:35 後可刷新'}
+          {chipsSyncing ? '更新中...' : isAfterChipsRelease() ? '📊 手動刷新籌碼' : '📊 16:00 後可刷新'}
         </button>
       </div>
     </aside>
