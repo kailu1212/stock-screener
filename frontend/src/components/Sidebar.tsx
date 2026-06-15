@@ -145,7 +145,7 @@ export function Sidebar() {
               title={isAfterChipsRelease() ? '立即更新今日三大法人籌碼與資金流向（約 30 秒）' : '16:00 後 TWSE 籌碼才發布，屆時可手動更新'}
               className="w-full bg-[#2a2a4a] text-gray-300 text-xs py-1.5 rounded-md hover:bg-[#3a3a5a] disabled:opacity-50 disabled:cursor-not-allowed transition-colors"
             >
-              {chipsSyncing ? '更新中...' : isAfterChipsRelease() ? '📊 手動刷新籌碼' : '📊 16:00 後可刷新'}
+              {chipsSyncing ? '更新中...' : isAfterChipsRelease() ? '📊 手動刷新籌碼' : '📊 16:00 後可刷新籌碼'}
             </button>
           </div>
         </aside>
@@ -184,7 +184,7 @@ export function Sidebar() {
           title={isAfterChipsRelease() ? '立即更新今日三大法人籌碼與資金流向（約 30 秒）' : '16:00 後 TWSE 籌碼才發布，屆時可手動更新'}
           className="w-full bg-[#2a2a4a] text-gray-300 text-xs py-1.5 rounded-md hover:bg-[#3a3a5a] disabled:opacity-50 disabled:cursor-not-allowed transition-colors"
         >
-          {chipsSyncing ? '更新中...' : isAfterChipsRelease() ? '📊 手動刷新籌碼' : '📊 16:00 後可刷新'}
+          {chipsSyncing ? '更新中...' : isAfterChipsRelease() ? '📊 手動刷新籌碼' : '📊 16:00 後可刷新籌碼'}
         </button>
       </div>
     </aside>
