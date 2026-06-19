@@ -648,3 +648,53 @@ def fetch_company_info() -> dict[str, dict]:
         return result
     except Exception:
         return {}
+
+
+def fetch_tpex_company_info() -> dict[str, dict]:
+    """從 TPEx OpenAPI mopsfin_t187ap03_O 取得櫃買中心公司基本資料。
+
+    Schema 與 fetch_company_info() 相容。
+    欄位為英文 key（SecuritiesCompanyCode, Paidin.Capital.NTDollars 等）。
+    回傳 dict[symbol, dict]，元素與 fetch_company_info() 完全相同。
+
+    注意：使用 urllib.request 而非 requests，以避免容器環境 ChunkedEncodingError
+    （TPEx 回傳 Content-Length 但連線可能中途斷開）。
+    """
+    import urllib.request as _urllib_req
+    import gzip as _gzip
+    import json as _json
+
+    try:
+        req = _urllib_req.Request(
+            "https://www.tpex.org.tw/openapi/v1/mopsfin_t187ap03_O",
+            headers={"User-Agent": "Mozilla/5.0", "Accept-Encoding": "gzip"},
+        )
+        with _urllib_req.urlopen(req, timeout=30) as r:
+            raw = r.read()
+            if raw[:2] == b"\x1f\x8b":
+                raw = _gzip.decompress(raw)
+            data = _json.loads(raw.decode("utf-8"))
+        result = {}
+        for row in data:
+            code = (row.get("SecuritiesCompanyCode") or "").strip()
+            if not code:
+                continue
+            capital_str = (row.get("Paidin.Capital.NTDollars") or "").strip()
+            try:
+                paid_capital = float(capital_str) / 1e8 if capital_str else None  # 元 → 億
+            except ValueError:
+                paid_capital = None
+            result[code] = {
+                "listing_date": _parse_date8(row.get("DateOfListing") or ""),
+                "founding_date": _parse_date8(row.get("DateOfIncorporation") or ""),
+                "chairman": (row.get("Chairman") or "").strip() or None,
+                "ceo": (row.get("GeneralManager") or "").strip() or None,
+                "spokesperson": (row.get("Spokesman") or "").strip() or None,
+                "phone": (row.get("Telephone") or "").strip() or None,
+                "address": (row.get("Address") or "").strip() or None,
+                "paid_capital": paid_capital,
+                "website": (row.get("WebAddress") or "").strip() or None,
+            }
+        return result
+    except Exception:
+        return {}

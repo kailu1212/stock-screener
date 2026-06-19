@@ -23,6 +23,7 @@ from backend.data.fetcher_twse import (
     fetch_revenue_monthly_all,
     fetch_quarterly_financials_all,
     fetch_company_info,
+    fetch_tpex_company_info,
 )
 
 
@@ -855,7 +856,10 @@ def sync_chips_history(db: Session, months: int = 3) -> int:
 def sync_company_info(db: Session) -> int:
     started = datetime.utcnow()
     try:
-        info_map = fetch_company_info()
+        tpex = fetch_tpex_company_info()
+        twse = fetch_company_info()
+        # Python dict merge：TWSE 主板資料較完整，放後面當權威來源（後者覆寫前者）
+        info_map = {**tpex, **twse}
         count = 0
         for symbol, info in info_map.items():
             stock = db.query(Stock).filter_by(symbol=symbol).first()
