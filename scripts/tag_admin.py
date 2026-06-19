@@ -131,8 +131,14 @@ def cmd_remove(args, db):
 
 def build_parser() -> argparse.ArgumentParser:
     _common = argparse.ArgumentParser(add_help=False)
-    _common.add_argument("--dry-run", action="store_true", help="只印變更、不寫 DB")
-    _common.add_argument("--yes", action="store_true", help="略過確認")
+    _common.add_argument(
+        "--dry-run", action="store_true",
+        default=argparse.SUPPRESS, help="只印變更、不寫 DB",
+    )
+    _common.add_argument(
+        "--yes", action="store_true",
+        default=argparse.SUPPRESS, help="略過確認",
+    )
 
     p = argparse.ArgumentParser(
         prog="tag_admin.py", description="Tag 維運 CLI", parents=[_common]
@@ -173,6 +179,12 @@ def build_parser() -> argparse.ArgumentParser:
 def main():
     parser = build_parser()
     args = parser.parse_args()
+    # parents=[_common] 同時掛 top-level 與 subparser 時，需用 SUPPRESS 避免後者覆蓋前者；
+    # 補上預設值供 handler 統一使用
+    if not hasattr(args, "dry_run"):
+        args.dry_run = False
+    if not hasattr(args, "yes"):
+        args.yes = False
     db = SessionLocal()
     try:
         args.func(args, db)
