@@ -43,7 +43,7 @@ def find_alias_candidates(
 
     Returns:
         list of (alias, canonical, alias_count, canonical_count)
-        其中 alias 是「成員較少」的、canonical 是「成員較多」的。
+        按優先級選取 canonical：1. 無空格版本優先 2. NFKC 後等於本身優先 3. 成員數多優先。
         若已在 tag_aliases 表中，會被排除。
     """
     # 1. 統計每個現存 tag 的成員數
