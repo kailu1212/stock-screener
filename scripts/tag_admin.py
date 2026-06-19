@@ -78,6 +78,57 @@ def cmd_unlock(args, db):
     print(f"✓ {args.symbol} 已 unlock{' (dry-run)' if args.dry_run else ''}")
 
 
+def cmd_add(args, db):
+    # 顯示當前 tag 集合並確認
+    current = {t.tag for t in svc.list_tags(args.symbol, db)}
+    print(f"{args.symbol} 將新增 tag: {args.tag}")
+    if not _confirm("確認套用?", args.yes):
+        print("取消")
+        return
+
+    added = svc.add_tag(args.symbol, args.tag, db, lock=args.lock)
+    svc.log_admin_action(
+        f"add {args.symbol} {args.tag}",
+        f"lock={args.lock}, new={added}",
+        db,
+    )
+    if not args.dry_run:
+        db.commit()
+    if added:
+        print(f"✓ 已新增{' + lock' if args.lock else ''}{' (dry-run)' if args.dry_run else ''}")
+    else:
+        print(f"- {args.symbol} 已經有 '{args.tag}'，未變更")
+
+
+def cmd_remove(args, db):
+    # 若 tag 不存在則提早離開，不需確認
+    if args.tag not in {t.tag for t in svc.list_tags(args.symbol, db)}:
+        print(f"- {args.symbol} 沒有 '{args.tag}'，無需操作")
+        return
+
+    print(f"{args.symbol} 將移除 tag: {args.tag}")
+    if not _confirm("確認套用?", args.yes):
+        print("取消")
+        return
+
+    removed = svc.remove_tag(args.symbol, args.tag, db, lock=args.lock)
+    svc.log_admin_action(
+        f"remove {args.symbol} {args.tag}",
+        f"lock={args.lock}",
+        db,
+    )
+    if not args.dry_run:
+        db.commit()
+    if removed and not args.lock:
+        print(f"✓ 已移除{' (dry-run)' if args.dry_run else ''}")
+        print(
+            "⚠️  LLM 下次重跑可能再加回來。如要永久阻止，"
+            f"請執行: tag_admin.py lock {args.symbol}"
+        )
+    elif removed:
+        print(f"✓ 已移除 + lock{' (dry-run)' if args.dry_run else ''}")
+
+
 def build_parser() -> argparse.ArgumentParser:
     _common = argparse.ArgumentParser(add_help=False)
     _common.add_argument("--dry-run", action="store_true", help="只印變更、不寫 DB")
@@ -103,6 +154,18 @@ def build_parser() -> argparse.ArgumentParser:
     sp = sub.add_parser("unlock", help="解鎖 symbol", parents=[_common])
     sp.add_argument("symbol")
     sp.set_defaults(func=cmd_unlock)
+
+    sp = sub.add_parser("add", help="新增 tag（source=manual）", parents=[_common])
+    sp.add_argument("symbol")
+    sp.add_argument("tag")
+    sp.add_argument("--lock", action="store_true", help="加完同時 lock 此 symbol")
+    sp.set_defaults(func=cmd_add)
+
+    sp = sub.add_parser("remove", help="移除 tag", parents=[_common])
+    sp.add_argument("symbol")
+    sp.add_argument("tag")
+    sp.add_argument("--lock", action="store_true", help="移除同時 lock 此 symbol")
+    sp.set_defaults(func=cmd_remove)
 
     return p
 
