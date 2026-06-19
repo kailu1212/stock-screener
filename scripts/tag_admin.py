@@ -24,7 +24,9 @@ from __future__ import annotations
 
 import argparse
 import os
+import subprocess
 import sys
+import tempfile
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(__file__)))
 
@@ -129,6 +131,69 @@ def cmd_remove(args, db):
         print(f"✓ 已移除 + lock{' (dry-run)' if args.dry_run else ''}")
 
 
+def cmd_edit(args, db):
+    stock = db.query(svc.Stock).filter_by(symbol=args.symbol).first()
+    if not stock:
+        print(f"✗ {args.symbol} 不存在")
+        return
+
+    current = [t.tag for t in svc.list_tags(args.symbol, db)]
+    template = (
+        f"# {args.symbol} - {stock.name}\n"
+        f"# 每行一個 tag，'#' 開頭忽略、空行忽略\n"
+        f"# 儲存退出後生效，自動 lock 此檔\n"
+    )
+    body = template + "\n".join(current) + "\n"
+
+    editor = os.environ.get("EDITOR", "nano")
+    with tempfile.NamedTemporaryFile(
+        "w+", suffix=".tags.txt", delete=False, encoding="utf-8"
+    ) as f:
+        f.write(body)
+        tmp_path = f.name
+
+    try:
+        subprocess.run([editor, tmp_path], check=True)
+        with open(tmp_path, encoding="utf-8") as f:
+            new_tags = [
+                line.strip() for line in f
+                if line.strip() and not line.strip().startswith("#")
+            ]
+    finally:
+        os.unlink(tmp_path)
+
+    # 預覽 diff（service 內部不寫，先 dry-run 算）
+    # 簡單做法：直接 set_tags 拿 diff，根據結果決定是否 commit
+    diff = svc.set_tags(args.symbol, new_tags, db, lock=True)
+    print(f"\n{args.symbol} 變更:")
+    if diff["added"]:
+        print(f"  + 新增: {', '.join(diff['added'])}")
+    if diff["removed"]:
+        print(f"  - 移除: {', '.join(diff['removed'])}")
+    if not diff["added"] and not diff["removed"]:
+        print("  (無變更)")
+        # rollback 不必要的 lock=1 副作用
+        db.rollback()
+        return
+
+    if not _confirm("確認套用?", args.yes):
+        db.rollback()
+        print("取消")
+        return
+
+    svc.log_admin_action(
+        f"edit {args.symbol}",
+        f"added={diff['added']}, removed={diff['removed']}",
+        db,
+    )
+    if args.dry_run:
+        db.rollback()
+        print(f"✓ 已套用 (dry-run, 未寫入)")
+    else:
+        db.commit()
+        print(f"✓ 已套用 + lock")
+
+
 def build_parser() -> argparse.ArgumentParser:
     _common = argparse.ArgumentParser(add_help=False)
     _common.add_argument(
@@ -172,6 +237,10 @@ def build_parser() -> argparse.ArgumentParser:
     sp.add_argument("tag")
     sp.add_argument("--lock", action="store_true", help="移除同時 lock 此 symbol")
     sp.set_defaults(func=cmd_remove)
+
+    sp = sub.add_parser("edit", help="編輯整檔 tags（$EDITOR），自動 lock", parents=[_common])
+    sp.add_argument("symbol")
+    sp.set_defaults(func=cmd_edit)
 
     return p
 
