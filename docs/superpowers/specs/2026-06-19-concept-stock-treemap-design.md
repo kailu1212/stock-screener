@@ -311,7 +311,7 @@ GET /market/treemap?period={1d|1w|1m|3m|ytd|1y}&min_members={int}
       "member_count": 187,
       "total_market_cap": 1.23e13,
       "return_pct": 2.34,
-      "top_movers": [
+      "top_holdings": [
         {"symbol": "2330", "name": "台積電", "return_pct": 3.1, "weight": 0.42},
         {"symbol": "2454", "name": "聯發科", "return_pct": 2.7, "weight": 0.08}
       ]
@@ -320,9 +320,9 @@ GET /market/treemap?period={1d|1w|1m|3m|ytd|1y}&min_members={int}
 }
 ```
 
-- `total_market_cap` → treemap 格子大小
-- `return_pct` → 格子顏色（深淺）
-- `top_movers` → 前端 hover tooltip 用，取該 tag 內權重最大的 3 檔
+- `total_market_cap` → treemap 格子大小（單位：億元）
+- `return_pct` → 格子顏色（深淺），市值加權後的 tag 漲跌幅
+- `top_holdings` → 該 tag 內市值權重最大的 3 檔（給前端 hover tooltip 用）
 
 ### 7.3 聚合演算法
 
@@ -337,10 +337,13 @@ def calc_tag_return(tag: str, period: str, db: Session) -> dict:
     rows = db.query(...).filter(...).all()
     # rows: [(symbol, name, close_end, close_start, paid_capital)]
 
-    # 3. 個股漲跌幅 + 市值
+    # 3. 個股漲跌幅 + 市值（單位：億元）
+    # 台股面額固定 10 元，paid_capital DB 儲存單位為億元
+    # 流通股數 = paid_capital(億元) × 1e8 / 10 = paid_capital × 1e7 股
+    # 市值(億元) = 流通股數 × close / 1e8 = paid_capital × close / 10
     for r in rows:
         r.return_pct = (r.close_end - r.close_start) / r.close_start
-        r.market_cap = (r.paid_capital / 10) * r.close_end  # 台股面額 10 元
+        r.market_cap = (r.paid_capital * r.close_end) / 10  # 億元
 
     # 4. 市值加權平均（paid_capital 缺失者不計入）
     valid = [r for r in rows if r.market_cap]
@@ -352,7 +355,7 @@ def calc_tag_return(tag: str, period: str, db: Session) -> dict:
         "member_count": len(rows),
         "total_market_cap": total_cap,
         "return_pct": weighted_return,
-        "top_movers": pick_top_movers(valid, n=3),
+        "top_holdings": pick_top_by_weight(valid, n=3),  # 按市值權重排序
     }
 ```
 
@@ -433,7 +436,7 @@ frontend/src/
 | 格子大小 | `total_market_cap`（recharts dataKey="size"） |
 | 格子顏色 | `return_pct` → `-5% 深綠 / -2% 綠 / 0 灰 / 2% 紅 / 5% 深紅` |
 | 文字 | `tag` + `±N.NN%`，根據格子大小 truncate |
-| Tooltip | hover：tag 名稱、成員數、市值、漲跌幅、top 3 movers |
+| Tooltip | hover：tag 名稱、成員數、市值、漲跌幅、top 3 持股（按市值權重） |
 | 點擊 | 跳到 `/market/focus/:tag` |
 
 ### 8.5 TagDetail 頁面
