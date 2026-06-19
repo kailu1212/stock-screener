@@ -49,6 +49,9 @@ LIVE_CACHE_TTL = 300  # seconds
 
 # ── Snapshot cache（盤後：手動更新，重啟後首次請求自動重建）──────────
 _snapshot_cache: dict | None = None
+_snapshot_taken_at: float = 0.0          # epoch seconds of last successful capture
+SNAPSHOT_MAX_AGE = 20 * 3600             # 20h：超過此值視為過期，stale-while-revalidate
+_snapshot_refreshing = False
 
 
 def _is_snapshot_mode(now: datetime | None = None) -> bool:
@@ -259,21 +262,56 @@ def _refresh_live_in_background() -> None:
 
 def capture_snapshot() -> None:
     """排程 21:30 呼叫：抓取收盤資料存入 _snapshot_cache。"""
-    global _snapshot_cache
-    _snapshot_cache = _build_live_data(snapshot_mode=True)
+    global _snapshot_cache, _snapshot_taken_at
+    data = _build_live_data(snapshot_mode=True)
+    if data["indices"] and any(c["price"] is not None for c in data["indices"]):
+        _snapshot_cache = data
+        _snapshot_taken_at = time.time()
+    else:
+        _logger.warning("capture_snapshot got no valid prices, keeping stale cache")
+
+
+def _refresh_snapshot_in_background() -> None:
+    """stale-while-revalidate：背景重建過期的 snapshot cache。"""
+    global _snapshot_cache, _snapshot_taken_at, _snapshot_refreshing
+    try:
+        data = _build_live_data(snapshot_mode=True)
+        if data["indices"] and any(c["price"] is not None for c in data["indices"]):
+            _snapshot_cache = data
+            _snapshot_taken_at = time.time()
+            _logger.info("snapshot cache refreshed in background")
+        else:
+            _logger.warning("background snapshot refresh got no valid prices")
+    except Exception as e:
+        _logger.error("background snapshot refresh failed: %s", e)
+    finally:
+        _snapshot_refreshing = False
 
 
 def get_snapshot() -> dict:
     """Endpoint 邏輯入口（可被 test mock）。"""
-    global _snapshot_cache, _live_cache, _live_cache_refreshing
+    global _snapshot_cache, _snapshot_taken_at, _snapshot_refreshing
+    global _live_cache, _live_cache_refreshing
 
     if _is_snapshot_mode():
-        if _snapshot_cache is not None:
-            return _snapshot_cache
-        # 快照 cache 冷啟動：同步建立一次（僅發生在重啟後首次盤後請求）
-        data = _build_live_data(snapshot_mode=True)
-        _snapshot_cache = data
-        return data
+        now = time.time()
+        cache_stale = _snapshot_cache is None or (now - _snapshot_taken_at) > SNAPSHOT_MAX_AGE
+
+        if _snapshot_cache is None:
+            # 冷啟動：同步建立一次
+            data = _build_live_data(snapshot_mode=True)
+            if data["indices"] and any(c["price"] is not None for c in data["indices"]):
+                _snapshot_cache = data
+                _snapshot_taken_at = now
+            return _snapshot_cache or _empty_snapshot(snapshot_mode=True)
+
+        if cache_stale and not _snapshot_refreshing:
+            # stale-while-revalidate：先回舊資料，背景重建
+            _snapshot_refreshing = True
+            threading.Thread(target=_refresh_snapshot_in_background, daemon=True).start()
+            _logger.info("snapshot cache stale (%.1fh), triggered background refresh", (now - _snapshot_taken_at) / 3600)
+
+        return _snapshot_cache
 
     # ── 盤中模式：stale-while-revalidate ──────────────────────────────
     now = time.time()
