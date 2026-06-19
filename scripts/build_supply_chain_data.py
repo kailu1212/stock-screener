@@ -26,13 +26,55 @@ from typing import NamedTuple
 sys.path.insert(0, os.path.dirname(os.path.dirname(__file__)))
 
 from concurrent.futures import ThreadPoolExecutor, as_completed
-from datetime import datetime
+from datetime import datetime, timezone
 from sqlalchemy.dialects.sqlite import insert
 
 from backend.database import SessionLocal
 from backend.models import Stock, StockSupplyChain, StockTag
 from backend.llm.nvidia_nim import call_nvidia_nim
 from backend.llm.validate import validate_relation
+from backend.services.tag_normalize import normalize_tag
+
+
+def apply_llm_tags(symbol: str, tags: list[str], db) -> None:
+    """套用 LLM 為 symbol 生成的新 tags 到 stock_tags 表。
+
+    雙層保護:
+    1. stocks.tags_locked == 1 → 整檔跳過
+    2. 不刪除 source='manual' 的記錄
+    3. 不重複寫入已存在的 (symbol, tag)（manual 或同 tag）
+    4. 寫入前 normalize_tag()
+    """
+    stock = db.query(Stock).filter_by(symbol=symbol).first()
+    if not stock:
+        return
+    if stock.tags_locked:
+        return
+
+    # 清掉舊 llm tag
+    db.query(StockTag).filter_by(symbol=symbol, source="llm").delete(
+        synchronize_session=False
+    )
+
+    # 保留 manual 已有的 tags（避免新 llm 重複寫入）
+    manual_tags = {
+        t.tag for t in db.query(StockTag).filter_by(
+            symbol=symbol, source="manual"
+        ).all()
+    }
+
+    now = datetime.now(timezone.utc)
+    seen: set[str] = set()
+    for raw in tags:
+        n = normalize_tag(raw, db)
+        if not n or n in manual_tags or n in seen:
+            continue
+        if len(n) > 50:
+            continue
+        seen.add(n)
+        db.add(StockTag(
+            symbol=symbol, tag=n, source="llm", updated_at=now,
+        ))
 
 
 # relation 含以下關鍵字 → 節點無效（適用所有方向）
@@ -306,10 +348,7 @@ def _write_batch(db, batch: list[tuple]) -> None:
         )
         db.execute(stmt)
 
-        db.query(StockTag).filter(StockTag.symbol == stock.symbol).delete()
-        db.bulk_save_objects([
-            StockTag(symbol=stock.symbol, tag=t) for t in (result.get("tags") or [])
-        ])
+        apply_llm_tags(stock.symbol, result.get("tags") or [], db)
 
     db.commit()
 
