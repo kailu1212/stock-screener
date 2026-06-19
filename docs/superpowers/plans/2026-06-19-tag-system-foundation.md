@@ -17,8 +17,10 @@
 
 - 所有寫入路徑（CLI、LLM 批次）必須先過 `normalize_tag()`
 - CLI 寫入皆 `source='manual'`；LLM 批次寫入 `source='llm'`
-- 所有寫入操作預設要求 `y/N` 確認，可用 `--yes` 略過
-- 全指令支援 `--dry-run`
+- 破壞性寫入操作（add/remove/edit/alias merge）預設要求 `y/N` 確認，可用 `--yes` 略過。
+  lock/unlock toggle 是可逆元資料切換，不需 confirm。
+- 全指令支援 `--dry-run`（`--dry-run` 與 `--yes` 用 argparse `parents=[common]`
+  共用，旗標可放在 subcommand 前或後皆能被識別）
 - 變更要寫 `sync_logs`（`sync_type='tag_admin'`，VARCHAR(20) 限制）
 - 程式碼註解、log 訊息、CLI 提示一律繁體中文
 - 不可在執行階段呼叫 `git push`
