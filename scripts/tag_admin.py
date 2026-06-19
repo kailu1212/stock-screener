@@ -79,26 +79,28 @@ def cmd_unlock(args, db):
 
 
 def build_parser() -> argparse.ArgumentParser:
+    _common = argparse.ArgumentParser(add_help=False)
+    _common.add_argument("--dry-run", action="store_true", help="只印變更、不寫 DB")
+    _common.add_argument("--yes", action="store_true", help="略過確認")
+
     p = argparse.ArgumentParser(
-        prog="tag_admin.py", description="Tag 維運 CLI"
+        prog="tag_admin.py", description="Tag 維運 CLI", parents=[_common]
     )
-    p.add_argument("--dry-run", action="store_true", help="只印變更、不寫 DB")
-    p.add_argument("--yes", action="store_true", help="略過確認")
     sub = p.add_subparsers(dest="cmd", required=True)
 
-    sp = sub.add_parser("list", help="列出某 symbol 的所有 tag")
+    sp = sub.add_parser("list", help="列出某 symbol 的所有 tag", parents=[_common])
     sp.add_argument("symbol")
     sp.set_defaults(func=cmd_list)
 
-    sp = sub.add_parser("search", help="找出某 tag 下的所有股票")
+    sp = sub.add_parser("search", help="找出某 tag 下的所有股票", parents=[_common])
     sp.add_argument("tag")
     sp.set_defaults(func=cmd_search)
 
-    sp = sub.add_parser("lock", help="鎖定 symbol，LLM 重跑時跳過")
+    sp = sub.add_parser("lock", help="鎖定 symbol，LLM 重跑時跳過", parents=[_common])
     sp.add_argument("symbol")
     sp.set_defaults(func=cmd_lock)
 
-    sp = sub.add_parser("unlock", help="解鎖 symbol")
+    sp = sub.add_parser("unlock", help="解鎖 symbol", parents=[_common])
     sp.add_argument("symbol")
     sp.set_defaults(func=cmd_unlock)
 
