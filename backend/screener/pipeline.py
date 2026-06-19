@@ -22,7 +22,8 @@ class ScreenerParams(BaseModel):
     foreign_net_positive: bool = False
     trust_net_positive: bool = False
     max_margin_ratio: float = 9999.0
-    max_margin_change_pct: float = 9999.0  # 融資增減幅度上限（負值=要求遞減，如 -5 = 降幅≥5%）
+    max_margin_change_pct: float = 9999.0     # 單日融資增減上限（負值=要求遞減）
+    max_margin_change_pct_5d: float = 9999.0  # 5日累積融資增減上限（負值=要求遞減）
 
     # Step 3 技術面
     above_ma20: bool = False
@@ -118,6 +119,9 @@ def run_pipeline(stocks: list[dict], params: ScreenerParams, db: Session | None 
             continue
         mc = s.get("margin_change_pct")
         if params.max_margin_change_pct < 9000 and mc is not None and mc > params.max_margin_change_pct:
+            continue
+        mc5 = s.get("margin_change_pct_5d")
+        if params.max_margin_change_pct_5d < 9000 and mc5 is not None and mc5 > params.max_margin_change_pct_5d:
             continue
         step2.append(s)
 

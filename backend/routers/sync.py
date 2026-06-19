@@ -79,6 +79,7 @@ def trigger_fundamentals_sync():
 def trigger_chips_sync():
     """同步今日三大法人買賣超（TWSE T86，約 15:30 TST 後才有資料）。"""
     def run_chips(db):
+        sync_prices(db)   # 確保當日股價存在，避免 sector-flow INNER JOIN 失效
         sync_chips(db)
         sync_margin(db)
     _bg(run_chips)

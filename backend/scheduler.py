@@ -13,6 +13,7 @@ from backend.data.sync import (
     sync_calendar,
     sync_analyst_ratings,
     sync_analyst_ratings_history,
+    sync_otc_margin_history,
 )
 
 _scheduler = BackgroundScheduler(timezone="Asia/Taipei")
@@ -97,11 +98,19 @@ def _run_daily():
         sync_stock_list(db)
         sync_sector(db)
         sync_prices(db)
-        sync_chips(db)
-        sync_margin(db)
+        sync_chips(db)      # 三大法人 14:00–14:30 發布，16:00 抓穩
         sync_pe(db)
         sync_revenue_monthly(db)
         sync_quarterly_financials(db)
+    finally:
+        db.close()
+
+
+def _run_margin():
+    """每個交易日 21:30：融資融券（上市+上櫃）18:00–21:00 才發布，不可早於 21:00 抓。"""
+    db = SessionLocal()
+    try:
+        sync_margin(db)
     finally:
         db.close()
 
@@ -207,10 +216,8 @@ def _check_today_data() -> dict:
             sa_text("SELECT COUNT(*) FROM sync_logs WHERE sync_type='pe' AND status='success' AND finished_at>=:d"),
             {"d": today},
         ).scalar() or 0
-        result["margin"] = conn.execute(
-            sa_text("SELECT COUNT(*) FROM sync_logs WHERE sync_type='margin' AND status='success' AND finished_at>=:d"),
-            {"d": today},
-        ).scalar() or 0
+        # margin 排在 21:30，看門狗（16:30/17:00）不檢查此項
+
     return result
 
 
@@ -229,7 +236,7 @@ def _run_watchdog():
     db = SessionLocal()
     try:
         started = dt.utcnow()
-        detail = " | ".join(f"{k}={counts.get(k,0)}" for k in ["stock_prices", "chips", "pe", "margin"])
+        detail = " | ".join(f"{k}={counts.get(k,0)}" for k in ["stock_prices", "chips", "pe"])
         from backend.models import SyncLog
         log = SyncLog(
             sync_type="watchdog",
@@ -324,6 +331,14 @@ def start_scheduler():
         CronTrigger(hour=8, minute=0),
         id="fx_refresh",
         misfire_grace_time=3600,
+        coalesce=True,
+    )
+    # 每個交易日 21:30：融資融券（上市+上櫃 18:00–21:00 才發布，21:30 確保資料齊全）
+    _scheduler.add_job(
+        _run_margin,
+        CronTrigger(hour=21, minute=30, day_of_week="mon-fri"),
+        id="margin",
+        misfire_grace_time=1800,
         coalesce=True,
     )
     # 每個交易日 21:30 抓美股收盤快照（美股即將開盤前最後一筆收盤價）

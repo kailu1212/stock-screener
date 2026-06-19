@@ -91,9 +91,10 @@ export function MetricCards({ stock }: Props) {
             value={stock.dealer_net_today != null ? `${Math.round(stock.dealer_net_today / 1000).toLocaleString()} 張` : '-'}
             color={color(stock.dealer_net_today)}
           />
-          <Row label="融資餘額" value={stock.margin_balance != null ? `${stock.margin_balance.toLocaleString()} 張` : '-'} />
-          <Row label="券資比" value={stock.margin_ratio != null ? `${stock.margin_ratio.toFixed(1)}%` : '-'} />
+          <Row label="融資餘額" tip="融資張數，每日 21:30 後更新（盤後結算完成）" value={stock.margin_balance != null ? `${stock.margin_balance.toLocaleString()} 張` : '-'} />
+          <Row label="券資比" tip="融券÷融資，數值越高代表放空籌碼越多" value={stock.margin_ratio != null ? `${stock.margin_ratio.toFixed(1)}%` : '-'} />
         </div>
+        <p className="text-xs text-gray-600 mt-2">三大法人 16:00 更新・融資融券 21:30 更新</p>
       </div>
 
       <div className="bg-[#1a1a2e] border border-[#2a2a4a] rounded-lg p-3">

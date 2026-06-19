@@ -460,6 +460,62 @@ def fetch_otc_pe_today() -> list[dict]:
     return result
 
 
+def _fetch_otc_margin_for_date(query_date: date) -> list[dict]:
+    """
+    TPEx /www/zh-tw/margin/balance（POST）：取得指定日期上櫃全市場融資融券餘額（張）。
+    API 欄位: 代號, 名稱, 前資餘額, 資買, 資賣, 現償, 資餘額(今日), 資屬證金, 資使用率,
+              資限額, 前券餘額, 券賣, 券買, 券償, 券餘額(今日), 券屬證金, 券使用率, 券限額, 資券相抵, 備註
+    """
+    date_str = f"{query_date.year}/{query_date.month:02d}/{query_date.day:02d}"
+    try:
+        r = requests.post(
+            "https://www.tpex.org.tw/www/zh-tw/margin/balance",
+            data={"date": date_str, "id": "", "response": "json"},
+            headers=_HEADERS,
+            timeout=15,
+        )
+        data = r.json()
+        table = data.get("tables", [{}])[0]
+        fields = table.get("fields", [])
+        rows = table.get("data", [])
+        date_raw = data.get("date", "")
+        trade_date = date(int(date_raw[:4]), int(date_raw[4:6]), int(date_raw[6:8]))
+    except Exception:
+        return []
+
+    if not rows:
+        return []
+
+    # 動態定位欄位索引，防範 TPEx 日後調整欄序
+    margin_idx = next((i for i, f in enumerate(fields) if f == "資餘額"), 6)
+    short_idx = next((i for i, f in enumerate(fields) if f == "券餘額"), 14)
+
+    result = []
+    for row in rows:
+        code = str(row[0]).strip()
+        if not (code.isdigit() and len(code) == 4):
+            continue
+        try:
+            margin = _parse_int(row[margin_idx])
+            short = _parse_int(row[short_idx])
+            ratio = round(short / margin * 100, 1) if margin > 0 else 0.0
+            result.append({
+                "symbol": code,
+                "date": trade_date,
+                "margin_balance": margin,
+                "short_balance": short,
+                "margin_ratio": ratio,
+            })
+        except (IndexError, ValueError):
+            continue
+    return result
+
+
+def fetch_otc_margin_today() -> list[dict]:
+    """取得最新一日上櫃全市場融資融券餘額（張）。"""
+    return _fetch_otc_margin_for_date(date.today())
+
+
 def fetch_otc_chips_today() -> list[dict]:
     """TPEx 3itrade_hedge_result.php：一次取得上櫃今日三大法人買賣超（股）。"""
     today = date.today()

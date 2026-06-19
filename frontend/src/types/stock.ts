@@ -19,6 +19,7 @@ export interface StockResult {
   margin_ratio: number | null;
   margin_change_pct: number | null;
   margin_change_lots: number | null;
+  margin_change_pct_5d: number | null;
   above_ma20: boolean;
   above_ma60: boolean;
   kd_k: number | null;
@@ -51,6 +52,7 @@ export interface ScreenerParams {
   trust_net_positive: boolean;
   max_margin_ratio: number;
   max_margin_change_pct: number;
+  max_margin_change_pct_5d: number;
   above_ma20: boolean;
   above_ma60: boolean;
   ma20_range_pct: number;
@@ -124,6 +126,7 @@ export interface StockDetail extends StockResult {
   website: string | null;
   margin_balance: number | null;
   short_balance: number | null;
+  price_date: string | null;
   chips_date: string | null;
   foreign_net_today: number | null;
   trust_net_today: number | null;

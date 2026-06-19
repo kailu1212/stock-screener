@@ -34,6 +34,7 @@ const EMPTY_PARAMS: ScreenerParams = {
   trust_net_positive: false,
   max_margin_ratio: NO_LIMIT_RATIO,
   max_margin_change_pct: NO_LIMIT_PE,
+  max_margin_change_pct_5d: NO_LIMIT_PE,
   above_ma20: false,
   above_ma60: false,
   ma20_range_pct: NO_LIMIT_PE,
@@ -109,10 +110,16 @@ const PRESETS: Preset[] = [
     tags: ['殖利率 ≥ 5%', 'PE ≤ 20', 'PB ≤ 1.5', 'EPS > 0'],
   },
   {
-    label: '主力建倉',
-    desc: '外資 + 投信同步買超、融資近5日降幅≥5%（散戶撤退、法人接手），MA20確認趨勢啟動。籌碼乾淨，主力悄悄進場的訊號。',
+    label: '主力建倉(短線)',
+    desc: '外資 + 投信同步買超、融資單日暴退≥5%（散戶被軋空或單日斷頭），MA20確認趨勢啟動。短線籌碼事件，主力趁亂建倉的訊號。',
     params: { foreign_net_positive: true, trust_net_positive: true, max_margin_change_pct: -5, above_ma20: true },
-    tags: ['外資買超', '投信買超', '融資降幅≥5%', 'MA20'],
+    tags: ['外資買超', '投信買超', '融資單日退≥5%', 'MA20'],
+  },
+  {
+    label: '主力建倉(中線)',
+    desc: '高毛利好股（EPS≥0、毛利≥30%）+ 法人雙買 + 融資5日累積降幅≥3%（中線籌碼穩定去化）+ MA20確認趨勢。基本面護城河 × 籌碼換手，中線波段防禦型佈局。',
+    params: { foreign_net_positive: true, trust_net_positive: true, max_margin_change_pct_5d: -3, above_ma20: true, min_eps_forecast: 0, min_gross_margin: 30 },
+    tags: ['EPS≥0', '毛利≥30%', '外資買超', '投信買超', '融資5D退≥3%', 'MA20'],
   },
   {
     label: '成長飆股',
@@ -185,8 +192,8 @@ function NumInput({
   };
 
   return (
-    <div className="flex flex-col gap-1">
-      <label className="text-xs text-gray-400">{label}</label>
+    <div className="flex flex-col gap-1 w-28">
+      <label className="text-xs text-gray-400 leading-tight">{label}</label>
       <input
         type="text"
         inputMode="decimal"
@@ -195,20 +202,20 @@ function NumInput({
         onChange={e => setText(e.target.value)}
         onBlur={e => commit(e.target.value)}
         onKeyDown={e => { if (e.key === 'Enter') commit((e.target as HTMLInputElement).value); }}
-        className="bg-[#0f0f1e] border border-[#2a2a4a] rounded px-3 py-1.5 text-sm text-white w-28 focus:border-[#7c83fd] outline-none placeholder-gray-600"
+        className="bg-[#0f0f1e] border border-[#2a2a4a] rounded px-3 py-1.5 text-sm text-white w-full focus:border-[#7c83fd] outline-none placeholder-gray-600"
       />
-      {hint && <span className="text-xs text-gray-600">{hint}</span>}
+      {hint && <span className="text-xs text-gray-600 leading-tight">{hint}</span>}
     </div>
   );
 }
 
 function Toggle({ label, checked, onChange }: { label: string; checked: boolean; onChange: (v: boolean) => void }) {
   return (
-    <div className="flex flex-col gap-1">
-      <label className="text-xs text-gray-400">{label}</label>
+    <div className="flex flex-col gap-1 w-28">
+      <label className="text-xs text-gray-400 leading-tight">{label}</label>
       <button
         onClick={() => onChange(!checked)}
-        className={`w-28 py-1.5 rounded text-sm font-medium transition-colors ${
+        className={`w-full py-1.5 rounded text-sm font-medium transition-colors ${
           checked ? 'bg-[#7c83fd] text-white' : 'bg-[#0f0f1e] border border-[#2a2a4a] text-gray-400 hover:border-gray-500'
         }`}
       >
@@ -415,12 +422,19 @@ export function FilterPanel({ onSubmit, loading, initialParams }: Props) {
               <Toggle label="外資近5日買超" checked={params.foreign_net_positive} onChange={setBool('foreign_net_positive')} />
               <Toggle label="投信近5日買超" checked={params.trust_net_positive} onChange={setBool('trust_net_positive')} />
               <NumInput
-                label="融資增減 ≤ (%)"
-                hint="負值=要求遞減，如 -5 代表近期降幅≥5%，空白=不限"
+                label="融資單日 ≤ (%)"
+                hint="單日降幅，-5 = 今日比昨日少5%"
                 value={params.max_margin_change_pct}
                 onChange={setNum('max_margin_change_pct')}
               />
+              <NumInput
+                label="融資5日 ≤ (%)"
+                hint="5日累積降幅，-3 = 本週比上週少3%"
+                value={params.max_margin_change_pct_5d}
+                onChange={setNum('max_margin_change_pct_5d')}
+              />
             </div>
+            <p className="text-xs text-gray-500">⏱ 融資條件以前一交易日資料為基準，每日 21:30 後更新為當日數據</p>
             {params.institutional_signal_any && (
               <div className="flex gap-1.5 flex-wrap">
                 <span className="px-2 py-0.5 bg-amber-500/15 text-amber-400 text-xs rounded-full border border-amber-500/25">法人首買：投信今轉買 OR 外資買超 ≥ 近20日均值 2倍</span>

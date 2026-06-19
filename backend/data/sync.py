@@ -15,6 +15,8 @@ from backend.data.fetcher_twse import (
     fetch_otc_pe_today,
     fetch_otc_sector_map,
     fetch_margin_today,
+    fetch_otc_margin_today,
+    _fetch_otc_margin_for_date,
     fetch_pe_today,
     fetch_sector_map,
     fetch_stock_list,
@@ -193,10 +195,10 @@ def sync_chips(db: Session, symbols: list[str] = None, days: int = None) -> int:
 
 
 def sync_margin(db: Session) -> int:
-    """TWSE MI_MARGN OpenAPI：一次取得全市場融資餘額、融券餘額，upsert 進 chips 表。"""
+    """TWSE MI_MARGN + TPEx margin_result：一次取得上市+上櫃融資餘額、融券餘額，upsert 進 chips 表。"""
     started = datetime.utcnow()
     try:
-        records = fetch_margin_today()
+        records = fetch_margin_today() + fetch_otc_margin_today()
         count = 0
         for r in records:
             stmt = insert(Chip).values(**r)
@@ -213,6 +215,40 @@ def sync_margin(db: Session) -> int:
         db.rollback()
         _log(db, "margin", "failed", error=str(e), started_at=started)
         return 0
+
+
+def sync_otc_margin_history(db: Session, days: int = 30) -> int:
+    """補齊上櫃股票最近 N 個日曆日的融資融券歷史資料（TPEx POST API，逐日回補）。"""
+    started = datetime.utcnow()
+    count = 0
+    errors = 0
+    seen_dates: set = set()
+
+    for offset in range(1, days + 1):
+        d = date.today() - timedelta(days=offset)
+        if d.weekday() >= 5:  # 跳過週末
+            continue
+        records = _fetch_otc_margin_for_date(d)
+        if not records:
+            errors += 1
+            continue
+        trade_date = records[0]["date"]
+        if trade_date in seen_dates:
+            continue
+        seen_dates.add(trade_date)
+        for r in records:
+            stmt = insert(Chip).values(**r)
+            stmt = stmt.on_conflict_do_update(
+                index_elements=["symbol", "date"],
+                set_={k: r[k] for k in ("margin_balance", "short_balance", "margin_ratio")},
+            )
+            db.execute(stmt)
+            count += 1
+        db.commit()
+
+    status = "success" if errors == 0 else "partial"
+    _log(db, "otc_margin_history", status, count, started_at=started)
+    return count
 
 
 def sync_pe(db: Session) -> int:
