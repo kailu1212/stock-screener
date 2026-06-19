@@ -112,6 +112,14 @@ export function StockDetail() {
     : stock.price_change_pct < 0 ? 'text-green-400'
     : 'text-gray-400';
 
+  const todayStr = new Date().toLocaleDateString('zh-TW', { timeZone: 'Asia/Taipei' })
+    .replace(/\//g, '-').split('-').map((p, i) => i === 0 ? p : p.padStart(2, '0')).join('-');
+  const priceDateStr = stock.price_date ?? null;
+  const priceIsStale = priceDateStr !== null && priceDateStr !== todayStr;
+  const priceDateLabel = priceDateStr
+    ? priceDateStr.slice(5).replace('-', '/')  // "06/16"
+    : null;
+
   const watchlistLabel = watchlistStatus === 'added' && addedToList
     ? `✓ ${addedToList}`
     : { idle: '⭐ 加入清單', adding: '...', added: '✓', error: '已存在' }[watchlistStatus];
@@ -179,6 +187,12 @@ export function StockDetail() {
 
         {/* 價格列 */}
         <div className="flex items-baseline gap-2 pl-6">
+          {priceDateLabel && (
+            <span className={`text-xs font-mono ${priceIsStale ? 'text-amber-400' : 'text-gray-500'}`}>
+              台灣 {priceDateLabel} 收盤價
+              {priceIsStale && <span className="ml-1 text-[10px] bg-amber-400/15 text-amber-400 px-1 py-0.5 rounded">未更新</span>}
+            </span>
+          )}
           <span className="text-2xl font-bold text-white font-mono">
             {stock.price?.toLocaleString() ?? '-'}
           </span>

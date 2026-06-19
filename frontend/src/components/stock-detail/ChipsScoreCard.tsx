@@ -1,4 +1,4 @@
-import type { ChipsScore } from '../../api/client';
+import type { ChipsScore, ChipsDailyEntry } from '../../api/client';
 
 interface Props {
   data: ChipsScore | null;
@@ -15,6 +15,60 @@ function dotColor(val: number): string {
   if (val > 0) return '🟢';
   if (val < 0) return '🔴';
   return '⚪';
+}
+
+function valColor(val: number): string {
+  if (val > 0) return 'text-green-400';
+  if (val < 0) return 'text-red-400';
+  return 'text-gray-500';
+}
+
+function MiniBars({ values }: { values: number[] }) {
+  const maxAbs = Math.max(1, ...values.map(Math.abs));
+  const BAR_W = 5;
+  const GAP = 2;
+  const MAX_H = 7;
+  const totalW = values.length * BAR_W + (values.length - 1) * GAP;
+  return (
+    <svg width={totalW} height={MAX_H * 2 + 1} className="shrink-0" aria-hidden>
+      <line x1={0} y1={MAX_H} x2={totalW} y2={MAX_H} stroke="#374151" strokeWidth={0.5} />
+      {values.map((v, i) => {
+        const h = Math.max(1, Math.round((Math.abs(v) / maxAbs) * MAX_H));
+        const isPos = v > 0;
+        const isNeg = v < 0;
+        const y = isPos ? MAX_H - h : MAX_H;
+        const fill = isPos ? '#4ade80' : isNeg ? '#f87171' : '#6b7280';
+        return <rect key={i} x={i * (BAR_W + GAP)} y={y} width={BAR_W} height={isPos || isNeg ? h : 1} fill={fill} />;
+      })}
+    </svg>
+  );
+}
+
+function ChipsRow({
+  name, today, total5d, daily, dailyKey,
+}: {
+  name: string;
+  today: number;
+  total5d: number;
+  daily: ChipsDailyEntry[];
+  dailyKey: 'foreign' | 'trust' | 'dealer';
+}) {
+  return (
+    <div className="flex items-center gap-2 text-[11px] py-0.5">
+      <span className="text-gray-400 w-10 shrink-0">
+        {dotColor(total5d)} {name}
+      </span>
+      <MiniBars values={daily.map(d => d[dailyKey])} />
+      <div className="flex-1 flex justify-between font-mono text-[10px]">
+        <span className="text-gray-500">
+          今日 <span className={valColor(today)}>{fmtLots(today)}</span>
+        </span>
+        <span className={`font-semibold ${valColor(total5d)}`}>
+          5D {fmtLots(total5d)}
+        </span>
+      </div>
+    </div>
+  );
 }
 
 function marginDot(pct: number): string {
@@ -62,44 +116,41 @@ export function ChipsScoreCard({ data, loading }: Props) {
       {ind && (
         <div className="space-y-1">
           <div className="text-[10px] text-gray-500 font-semibold tracking-wide mb-1">
-            📊 5日三大法人鎖碼（本週累積）
+            📊 三大法人買賣超（今日 / 5日明細）
           </div>
           <div className="border-t border-[#2a2a4a]" />
 
           {/* 外資 */}
-          {ind.foreign_5d != null && (
-            <div className="flex items-center justify-between text-[11px] py-0.5">
-              <span className="text-gray-400">
-                {dotColor(ind.foreign_5d)} 外資 5D
-              </span>
-              <span className={`font-mono font-semibold ${ind.foreign_5d >= 0 ? 'text-green-400' : 'text-red-400'}`}>
-                {fmtLots(ind.foreign_5d)} 張
-              </span>
-            </div>
+          {ind.foreign_5d != null && ind.daily_breakdown && (
+            <ChipsRow
+              name="外資"
+              today={ind.today_foreign ?? 0}
+              total5d={ind.foreign_5d}
+              daily={ind.daily_breakdown}
+              dailyKey="foreign"
+            />
           )}
 
           {/* 投信 */}
-          {ind.trust_5d != null && (
-            <div className="flex items-center justify-between text-[11px] py-0.5">
-              <span className="text-gray-400">
-                {dotColor(ind.trust_5d)} 投信 5D
-              </span>
-              <span className={`font-mono font-semibold ${ind.trust_5d >= 0 ? 'text-green-400' : 'text-red-400'}`}>
-                {fmtLots(ind.trust_5d)} 張
-              </span>
-            </div>
+          {ind.trust_5d != null && ind.daily_breakdown && (
+            <ChipsRow
+              name="投信"
+              today={ind.today_trust ?? 0}
+              total5d={ind.trust_5d}
+              daily={ind.daily_breakdown}
+              dailyKey="trust"
+            />
           )}
 
           {/* 自營（純顯示，不計分）*/}
-          {ind.dealer_5d != null && (
-            <div className="flex items-center justify-between text-[11px] py-0.5">
-              <span className="text-gray-400">
-                {dotColor(ind.dealer_5d)} 自營 5D
-              </span>
-              <span className={`font-mono font-semibold ${ind.dealer_5d >= 0 ? 'text-green-400' : 'text-red-400'}`}>
-                {fmtLots(ind.dealer_5d)} 張
-              </span>
-            </div>
+          {ind.dealer_5d != null && ind.daily_breakdown && (
+            <ChipsRow
+              name="自營"
+              today={ind.today_dealer ?? 0}
+              total5d={ind.dealer_5d}
+              daily={ind.daily_breakdown}
+              dailyKey="dealer"
+            />
           )}
 
           {/* 融資 */}

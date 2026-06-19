@@ -8,6 +8,7 @@ from backend.database import get_db
 from backend.models import Stock, StockPrice, Fundamental, Chip, StockSupplyChain, StockTag
 from backend.scoring.technical import calc_technical_score
 from backend.scoring.chips import calc_chips_score
+from backend.screener.scoring import calc_quality_score
 from backend.indicators.technical import calc_all_technical
 from backend.indicators.fundamental import calc_pe
 from backend.indicators.chips import calc_chips_summary
@@ -74,6 +75,7 @@ def get_stock_detail(symbol: str, db: Session = Depends(get_db)):
     )
 
     latest_price = prices[-1].close if prices else None
+    price_date = prices[-1].date.isoformat() if prices else None
     eps = latest_eps.eps_forecast if latest_eps else None
     pe = calc_pe(latest_price, eps)
 
@@ -116,6 +118,18 @@ def get_stock_detail(symbol: str, db: Session = Depends(get_db)):
         "dealer_net_today": latest_chip.dealer_net if latest_chip else None,
     }
 
+    gross_margin = latest_gm.gross_margin if latest_gm else None
+    revenue_yoy = latest_rev.revenue_yoy if latest_rev else None
+    margin_ratio = chips_summary.get("margin_ratio")
+
+    quality_score = calc_quality_score({
+        "eps_forecast": eps,
+        "pe": pe,
+        "gross_margin": gross_margin,
+        "revenue_yoy": revenue_yoy,
+        "margin_ratio": margin_ratio,
+    })
+
     return {
         "symbol": stock.symbol,
         "name": stock.name,
@@ -131,12 +145,14 @@ def get_stock_detail(symbol: str, db: Session = Depends(get_db)):
         "paid_capital": stock.paid_capital,
         "website": stock.website,
         "price": latest_price,
+        "price_date": price_date,
         "pe": pe,
         "eps_forecast": eps,
         "pb_ratio": latest_eps.pb_ratio if latest_eps else None,
         "dividend_yield": latest_eps.dividend_yield if latest_eps else None,
-        "gross_margin": latest_gm.gross_margin if latest_gm else None,
-        "revenue_yoy": latest_rev.revenue_yoy if latest_rev else None,
+        "gross_margin": gross_margin,
+        "revenue_yoy": revenue_yoy,
+        "quality_score": quality_score,
         "chips_date": chips_date,
         **chips_summary,
         **today_chips,

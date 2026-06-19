@@ -77,6 +77,21 @@ def calc_chips_score(symbol: str, db: Session) -> dict:
             else:
                 margin_signal = "MARGIN_UP"
 
+    today = recent5[0]
+    today_foreign = round((today.foreign_net or 0) / 1000)
+    today_trust   = round((today.trust_net   or 0) / 1000)
+    today_dealer  = round((today.dealer_net  or 0) / 1000)
+
+    daily_breakdown = [
+        {
+            "date": c.date.isoformat(),
+            "foreign": round((c.foreign_net or 0) / 1000),
+            "trust":   round((c.trust_net   or 0) / 1000),
+            "dealer":  round((c.dealer_net  or 0) / 1000),
+        }
+        for c in reversed(recent5)
+    ]
+
     return {
         "score": max(0, min(100, score)),
         "reasons": reasons,
@@ -84,6 +99,10 @@ def calc_chips_score(symbol: str, db: Session) -> dict:
             "foreign_5d": foreign_5d,
             "trust_5d": trust_5d,
             "dealer_5d": dealer_5d,
+            "today_foreign": today_foreign,
+            "today_trust": today_trust,
+            "today_dealer": today_dealer,
+            "daily_breakdown": daily_breakdown,
             "margin_balance": margin_balance,
             "margin_change_pct": margin_change_pct,
             "margin_signal": margin_signal,

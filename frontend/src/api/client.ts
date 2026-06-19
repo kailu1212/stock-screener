@@ -212,7 +212,16 @@ export interface TechnicalScore {
     kd_signal?: 'GOLDEN_CROSS' | 'DEATH_CROSS' | 'NONE';
     rsi_signal?: 'RSI_MOMENTUM_UP' | 'RSI_MOMENTUM_DOWN' | 'RSI_FLAT';
     ma_trend?: 'BULL_ALIGN' | 'BULL_PULLBACK' | 'BEAR_ALIGN' | 'CONSOLIDATION';
+    volume_today?: number;
+    volume_ratio?: number;
   };
+}
+
+export interface ChipsDailyEntry {
+  date: string;
+  foreign: number;
+  trust: number;
+  dealer: number;
 }
 
 export interface ChipsScore {
@@ -222,6 +231,10 @@ export interface ChipsScore {
     foreign_5d?: number;
     trust_5d?: number;
     dealer_5d?: number;
+    today_foreign?: number;
+    today_trust?: number;
+    today_dealer?: number;
+    daily_breakdown?: ChipsDailyEntry[];
     margin_balance?: number | null;
     margin_change_pct?: number | null;
     margin_signal?: 'NEUTRAL' | 'CLEAN_CHIPS' | 'MARGIN_PILE_UP' | 'MARGIN_UP';

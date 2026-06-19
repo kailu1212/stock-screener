@@ -30,6 +30,11 @@ def calc_technical_score(symbol: str, db: Session) -> dict:
     ma20 = float(df["close"].iloc[-20:].mean())
     ma60 = float(df["close"].mean())
 
+    vol_today = df["volume"].iloc[-1]
+    vol_5d_avg = df["volume"].iloc[-6:-1].mean()
+    vol_today_lots: int | None = int(round(float(vol_today) / 1000)) if pd.notna(vol_today) and float(vol_today) > 0 else None
+    vol_ratio: float | None = round(float(vol_today) / float(vol_5d_avg), 2) if pd.notna(vol_today) and pd.notna(vol_5d_avg) and float(vol_5d_avg) > 0 else None
+
     k_val  = df["kd_k"].iloc[-1]
     d_val  = df["kd_d"].iloc[-1]
     k_prev = df["kd_k"].iloc[-2]
@@ -119,5 +124,7 @@ def calc_technical_score(symbol: str, db: Session) -> dict:
             "kd_signal": kd_signal,
             "rsi_signal": rsi_signal,
             "ma_trend": ma_trend,
+            "volume_today": vol_today_lots,
+            "volume_ratio": vol_ratio,
         },
     }

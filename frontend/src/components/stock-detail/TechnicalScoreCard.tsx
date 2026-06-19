@@ -101,6 +101,23 @@ export function TechnicalScoreCard({ data, loading }: Props) {
               <span className={`font-semibold ${maTrend.cls}`}>{maTrend.text}</span>
             </div>
           )}
+
+          {/* Volume */}
+          {ind.volume_today != null && (
+            <div className="flex items-center justify-between text-[11px]">
+              <span className="text-gray-500">成交量</span>
+              <span className="text-gray-300 font-mono">{ind.volume_today.toLocaleString()} 張</span>
+            </div>
+          )}
+          {ind.volume_ratio != null && (
+            <div className="flex items-center justify-between text-[11px]">
+              <span className="text-gray-500">量比</span>
+              <span className={`font-mono font-semibold ${
+                ind.volume_ratio >= 2 ? 'text-yellow-400' :
+                ind.volume_ratio >= 1.5 ? 'text-yellow-300' : 'text-white'
+              }`}>{ind.volume_ratio.toFixed(2)}x</span>
+            </div>
+          )}
         </div>
       )}
     </div>
