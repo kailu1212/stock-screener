@@ -164,9 +164,11 @@ def validate_nodes(
         return []
     cleaned = []
     for node in nodes:
-        sym = node.get("symbol", "")
-        name = node.get("name", "")
-        relation = node.get("relation", "")
+        if not isinstance(node, dict):
+            continue
+        sym = node.get("symbol") or ""
+        name = node.get("name") or ""
+        relation = node.get("relation") or ""
 
         if sym == current_symbol:
             continue
@@ -318,6 +320,7 @@ def main(
     sample_mode: bool = False,
     dry_run: bool = False,
     force: bool = False,
+    include_manual: bool = False,
 ) -> None:
     db = SessionLocal()
     rate_limiter = RateLimiter()
@@ -337,6 +340,18 @@ def main(
         if sample_mode:
             sym_order = {s: i for i, s in enumerate(SAMPLE_SYMBOLS)}
             orm_stocks = sorted(orm_stocks, key=lambda s: sym_order.get(s.symbol, 9999))
+
+        # manual 記錄一律保護（除非明確 --include-manual）
+        manual_symbols = {
+            r.symbol for r in db.query(StockSupplyChain.symbol)
+            .filter(StockSupplyChain.model_version == "manual").all()
+        }
+        if manual_symbols and not include_manual:
+            before = len(orm_stocks)
+            orm_stocks = [s for s in orm_stocks if s.symbol not in manual_symbols]
+            protected = before - len(orm_stocks)
+            if protected:
+                logger.info("保護 manual 記錄 %d 檔不重跑（如需覆蓋請加 --include-manual）", protected)
 
         # 預設跳過已存在的記錄（--force 強制重跑）
         if not force:
@@ -391,7 +406,8 @@ def main(
 
                 except Exception as e:
                     db.rollback()
-                    logger.warning("✗ %s failed: %s", stock.symbol, e)
+                    import traceback
+                    logger.warning("✗ %s failed: %s\n%s", stock.symbol, e, traceback.format_exc())
                     failed.append(stock.symbol)
 
         # 寫入剩餘不足 BATCH_SIZE 的尾巴
@@ -413,7 +429,8 @@ if __name__ == "__main__":
     parser.add_argument("--symbols", default=None, help="多檔代碼，逗號分隔，例：2330,2454,3711")
     parser.add_argument("--sample",  action="store_true", help="跑覆蓋所有產業的內建 sample 清單（~80 檔）")
     parser.add_argument("--dry-run", action="store_true", help="不打 API，只印 log")
-    parser.add_argument("--force",   action="store_true", help="強制重跑已存在的記錄")
+    parser.add_argument("--force",   action="store_true", help="強制重跑已存在的記錄（仍保護 manual）")
+    parser.add_argument("--include-manual", action="store_true", help="連 model_version=manual 都覆蓋（高風險）")
     args = parser.parse_args()
     main(
         symbol_filter=args.symbol,
@@ -421,4 +438,5 @@ if __name__ == "__main__":
         sample_mode=args.sample,
         dry_run=args.dry_run,
         force=args.force,
+        include_manual=args.include_manual,
     )

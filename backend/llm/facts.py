@@ -7,7 +7,7 @@ from typing import Optional
 from sqlalchemy import desc
 from sqlalchemy.orm import Session
 
-from backend.models import Stock, Fundamental, Chip
+from backend.models import Stock, Fundamental, Chip, StockSupplyChain
 
 
 def gather_facts(db: Session, symbol: str) -> Optional[dict]:
@@ -24,7 +24,7 @@ def gather_facts(db: Session, symbol: str) -> Optional[dict]:
     )
     latest_revenue_yoy = latest_fund.revenue_yoy if latest_fund else None
 
-    return {
+    facts = {
         "symbol": stock.symbol,
         "name": stock.name,
         "industry": stock.industry,
@@ -32,6 +32,21 @@ def gather_facts(db: Session, symbol: str) -> Optional[dict]:
         "latest_revenue_yoy": latest_revenue_yoy,
         "foreign_buy_streak": _foreign_buy_streak(db, symbol),
     }
+
+    sc = db.query(StockSupplyChain).filter_by(symbol=symbol).first()
+    if sc:
+        if sc.one_liner:
+            facts["one_liner"] = sc.one_liner
+        if sc.tags:
+            facts["tags"] = sc.tags
+        if sc.upstream:
+            facts["upstream"] = sc.upstream
+        if sc.midstream:
+            facts["midstream"] = sc.midstream
+        if sc.downstream:
+            facts["downstream"] = sc.downstream
+
+    return facts
 
 
 def _foreign_buy_streak(db: Session, symbol: str) -> int:

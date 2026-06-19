@@ -52,23 +52,30 @@ def _fill_ai_summary(symbol: str) -> None:
 
 
 def _upsert_summary(db, symbol: str, result: dict) -> None:
+    ca = result.get("competitive_advantage")
+    it = result.get("investment_thesis")
+    rf = result.get("risk_factor")
+    if not (ca and it and rf):
+        logger.warning("on_demand %s LLM 三欄不全 (ca=%s it=%s rf=%s)，不寫入", symbol, bool(ca), bool(it), bool(rf))
+        return
+
     rec = db.query(StockSupplyChain).filter_by(symbol=symbol).first()
     now = datetime.utcnow()
     if rec is None:
         rec = StockSupplyChain(
             symbol=symbol,
             asset_type="stock",
-            competitive_advantage=result.get("competitive_advantage"),
-            investment_thesis=result.get("investment_thesis"),
-            risk_factor=result.get("risk_factor"),
+            competitive_advantage=ca,
+            investment_thesis=it,
+            risk_factor=rf,
             generated_at=now,
             model_version="on_demand",
         )
         db.add(rec)
     else:
-        rec.competitive_advantage = result.get("competitive_advantage")
-        rec.investment_thesis = result.get("investment_thesis")
-        rec.risk_factor = result.get("risk_factor")
+        rec.competitive_advantage = ca
+        rec.investment_thesis = it
+        rec.risk_factor = rf
         rec.generated_at = now
         if not rec.model_version:
             rec.model_version = "on_demand"
