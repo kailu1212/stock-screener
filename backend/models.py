@@ -22,6 +22,7 @@ class Stock(Base):
     paid_capital: Mapped[Optional[float]] = mapped_column(Float)
     website: Mapped[Optional[str]] = mapped_column(String(200))
     updated_at: Mapped[Optional[datetime]] = mapped_column(DateTime)
+    tags_locked: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
 
     @property
     def is_etf(self) -> bool:
@@ -145,3 +146,12 @@ class StockTag(Base):
     id: Mapped[int] = mapped_column(primary_key=True)
     symbol: Mapped[str] = mapped_column(String(10), nullable=False)
     tag: Mapped[str] = mapped_column(String(50), nullable=False)
+    source: Mapped[str] = mapped_column(String(10), nullable=False, default="llm")
+    updated_at: Mapped[Optional[datetime]] = mapped_column(DateTime)
+
+
+class TagAlias(Base):
+    __tablename__ = "tag_aliases"
+    alias: Mapped[str] = mapped_column(String(50), primary_key=True)
+    canonical: Mapped[str] = mapped_column(String(50), nullable=False)
+    created_at: Mapped[datetime] = mapped_column(DateTime, nullable=False)

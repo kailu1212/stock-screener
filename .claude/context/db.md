@@ -33,6 +33,7 @@
 | `paid_capital` | REAL | 實收資本額（元） |
 | `website` | TEXT | 公司網站 |
 | `updated_at` | DATETIME | |
+| `tags_locked` | INTEGER NOT NULL DEFAULT 0 | symbol 級 LLM lock；1 = 禁止 LLM 覆寫 stock_tags |
 
 **目前約 1,982 筆。**
 
@@ -254,6 +255,35 @@ ORDER BY period DESC LIMIT 12;
 | `risk_factor` | TEXT | L2 AI 分析：風險因素（50-120 字） |
 | `generated_at` | DATETIME NOT NULL | 資料產生時間 |
 | `model_version` | VARCHAR(50) | LLM 模型 ID 或 `'manual'` |
+
+---
+
+### `stock_tags` — 概念股標籤
+
+| Column | Type | Note |
+|---|---|---|
+| `id` | INTEGER PK | |
+| `symbol` | VARCHAR(10) NOT NULL | 股票代號 |
+| `tag` | VARCHAR(50) NOT NULL | 概念標籤，如 `AI伺服器` |
+| `source` | VARCHAR(10) NOT NULL DEFAULT `'llm'` | `'llm'` / `'manual'` |
+| `updated_at` | DATETIME | 最後更新時間 |
+
+UNIQUE(`symbol`, `tag`)；INDEX(`tag`)
+
+---
+
+### `tag_aliases` — 概念股 tag 同義詞對應
+
+| Column | Type | Note |
+|---|---|---|
+| `alias` | VARCHAR(50) PK | 例: `AI 伺服器` |
+| `canonical` | VARCHAR(50) NOT NULL | 例: `AI伺服器` |
+| `created_at` | DATETIME NOT NULL | |
+
+INDEX(`canonical`)
+
+> 寫入 `stock_tags` 前由 `backend/services/tag_normalize.py::normalize_tag()` 對照，
+> 命中時自動換成 canonical。單向對應，禁止鏈式 (A→B→C)。
 
 ---
 
