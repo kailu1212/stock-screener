@@ -11,6 +11,7 @@ from backend.services.tag_admin_service import (
     add_tag, remove_tag,
     set_tags,
     log_admin_action,
+    alias_add, alias_list, alias_merge,
 )
 
 
@@ -109,3 +110,43 @@ def test_log_admin_action_writes_sync_log(db_session):
     log_admin_action("add 2330 CoWoS", "source=manual", db_session)
     row = db_session.query(SyncLog).filter_by(sync_type="tag_admin").one()
     assert "add 2330 CoWoS" in (row.error_msg or "")  # 用 error_msg 欄存 payload
+
+
+def test_alias_add(db_session):
+    ok = alias_add("AI 伺服器", "AI伺服器", db_session)
+    assert ok is True
+    assert alias_add("AI 伺服器", "AI伺服器", db_session) is False  # 重複
+
+
+def test_alias_list(db_session):
+    alias_add("a", "b", db_session)
+    alias_add("c", "d", db_session)
+    assert len(alias_list(db_session)) == 2
+
+
+def test_alias_merge_rewrites_and_dedupes(db_session):
+    db_session.add(Stock(symbol="2330", name="台積電"))
+    db_session.add(Stock(symbol="2454", name="聯發科"))
+    db_session.add(Stock(symbol="3008", name="大立光"))
+    # 2330 已經有 canonical「AI伺服器」
+    # 2454 兩個都有：canonical 跟 alias 都掛 → 合併後 alias 那筆應刪掉（避免 unique violation）
+    # 3008 只有 alias，要 rewrite 成 canonical
+    db_session.add(StockTag(symbol="2330", tag="AI伺服器", source="llm"))
+    db_session.add(StockTag(symbol="2454", tag="AI伺服器", source="llm"))
+    db_session.add(StockTag(symbol="2454", tag="AI 伺服器", source="llm"))
+    db_session.add(StockTag(symbol="3008", tag="AI 伺服器", source="llm"))
+    db_session.flush()
+
+    report = alias_merge("AI 伺服器", "AI伺服器", db_session)
+
+    assert report["affected_symbols"] == 2  # 2454 + 3008
+    assert report["deduped"] == 1  # 2454 那筆 alias 是重複
+    assert report["rewritten"] == 1  # 3008 從 alias 改 canonical
+
+    # 驗證最終狀態
+    tags_2454 = {t.tag for t in db_session.query(StockTag).filter_by(symbol="2454").all()}
+    tags_3008 = {t.tag for t in db_session.query(StockTag).filter_by(symbol="3008").all()}
+    assert tags_2454 == {"AI伺服器"}
+    assert tags_3008 == {"AI伺服器"}
+    # alias 表多了一筆
+    assert alias_list(db_session)[0].alias == "AI 伺服器"

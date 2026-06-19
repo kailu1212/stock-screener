@@ -11,7 +11,7 @@ from datetime import datetime, timezone
 from sqlalchemy.orm import Session
 from sqlalchemy.exc import NoResultFound
 
-from backend.models import Stock, StockTag, SyncLog
+from backend.models import Stock, StockTag, SyncLog, TagAlias
 from backend.services.tag_normalize import normalize_tag
 
 
@@ -149,3 +149,63 @@ def log_admin_action(action: str, payload: str, db: Session) -> None:
         started_at=now,
         finished_at=now,
     ))
+
+
+def alias_add(alias: str, canonical: str, db: Session) -> bool:
+    """新增 alias 對應。回傳 True 表示新增、False 已存在。
+
+    不阻止 canonical 本身也是另一個 alias（鏈式），
+    但實務上 alias_merge 會在後續處理時打破鏈。
+    """
+    alias = alias.strip()
+    canonical = canonical.strip()
+    if not alias or not canonical:
+        raise ValueError("alias/canonical 不可為空")
+    if alias == canonical:
+        raise ValueError("alias 不可等於 canonical")
+    if db.query(TagAlias).filter_by(alias=alias).first():
+        return False
+    db.add(TagAlias(alias=alias, canonical=canonical, created_at=_now()))
+    return True
+
+
+def alias_list(db: Session) -> list[TagAlias]:
+    """回傳所有 alias，依 canonical、alias 排序。"""
+    return db.query(TagAlias).order_by(TagAlias.canonical, TagAlias.alias).all()
+
+
+def alias_merge(alias: str, canonical: str, db: Session) -> dict:
+    """加 alias + 把所有現存的 alias tag 記錄合併到 canonical。
+
+    Returns:
+        {"affected_symbols": N, "deduped": N, "rewritten": N}
+    """
+    alias_add(alias, canonical, db)
+
+    # 找出所有掛 alias 的記錄
+    alias_records = db.query(StockTag).filter_by(tag=alias).all()
+    affected_symbols = {r.symbol for r in alias_records}
+
+    # 哪些 symbol 已經有 canonical → 直接刪 alias 那筆（避免 unique 衝突）
+    has_canonical = {
+        s for (s,) in db.query(StockTag.symbol)
+        .filter(StockTag.tag == canonical, StockTag.symbol.in_(affected_symbols))
+        .all()
+    }
+
+    deduped = 0
+    rewritten = 0
+    for rec in alias_records:
+        if rec.symbol in has_canonical:
+            db.delete(rec)
+            deduped += 1
+        else:
+            rec.tag = canonical
+            rec.updated_at = _now()
+            rewritten += 1
+
+    return {
+        "affected_symbols": len(affected_symbols),
+        "deduped": deduped,
+        "rewritten": rewritten,
+    }
