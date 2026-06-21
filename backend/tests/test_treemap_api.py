@@ -322,3 +322,31 @@ def test_treemap_endpoint_default_min_members_is_5(seed_tagged, client):
     resp = client.get("/market/treemap?period=1d")
     assert resp.status_code == 200
     assert resp.json()["tags"] == []
+
+
+def test_stocks_drill_down_returns_tag_members(seed_tagged, client):
+    resp = client.get("/stocks?tag=AI伺服器&period=1d")
+    assert resp.status_code == 200
+    body = resp.json()
+    assert body["tag"] == "AI伺服器"
+    assert body["period"] == "1d"
+    assert body["as_of"] == "2026-06-02"
+    syms = [s["symbol"] for s in body["stocks"]]
+    assert syms == ["2330", "2454", "3231"]
+
+
+def test_stocks_drill_down_unknown_tag_returns_empty_list(seed_tagged, client):
+    resp = client.get("/stocks?tag=不存在&period=1d")
+    assert resp.status_code == 200
+    assert resp.json()["stocks"] == []
+
+
+def test_stocks_drill_down_requires_tag_param(seed_tagged, client):
+    """不帶 tag 應該回 422（FastAPI 對 required query param 的標準回應）。"""
+    resp = client.get("/stocks?period=1d")
+    assert resp.status_code == 422
+
+
+def test_stocks_drill_down_invalid_period_returns_400(seed_tagged, client):
+    resp = client.get("/stocks?tag=AI伺服器&period=zzz")
+    assert resp.status_code == 400

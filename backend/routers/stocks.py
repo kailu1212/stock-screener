@@ -1,6 +1,6 @@
 import math
 from collections import defaultdict
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, Depends, HTTPException, Query
 from sqlalchemy.orm import Session
 from sqlalchemy import text as sa_text
 import pandas as pd
@@ -13,11 +13,49 @@ from backend.indicators.technical import calc_all_technical
 from backend.indicators.fundamental import calc_pe
 from backend.indicators.chips import calc_chips_summary
 from backend.data.sync import sync_stock_history
+from backend.services.treemap import (
+    latest_trading_day,
+    list_tag_stocks,
+    period_start,
+)
 
 def _clean(records: list[dict]) -> list[dict]:
     return [{k: (None if isinstance(v, float) and math.isnan(v) else v) for k, v in row.items()} for row in records]
 
 router = APIRouter(prefix="/stocks", tags=["stocks"])
+
+
+@router.get("")
+def list_stocks_by_tag(
+    tag: str = Query(..., description="必填：要 drill-down 的 tag 名稱"),
+    period: str = Query("1d", description="1d / 1w / 1m / 3m / ytd / 1y"),
+    db: Session = Depends(get_db),
+):
+    """Drill-down：列出該 tag 下所有成員與漲跌幅。
+
+    Response:
+        {
+          "tag": "AI伺服器",
+          "period": "1d",
+          "as_of": "2026-06-18",
+          "stocks": [ {symbol, name, close, return_pct, market_cap}, ... ]
+        }
+    """
+    try:
+        end_date = latest_trading_day(db)
+        start_date = period_start(period, end_date, db)
+    except ValueError as e:
+        raise HTTPException(status_code=400, detail=str(e))
+
+    stocks = list_tag_stocks(
+        tag=tag, start_date=start_date, end_date=end_date, db=db,
+    )
+    return {
+        "tag": tag,
+        "period": period,
+        "as_of": end_date.isoformat(),
+        "stocks": stocks,
+    }
 
 
 @router.get("/search")
