@@ -7,6 +7,7 @@ from backend.routers import sync as sync_router
 from backend.routers import calendar as calendar_router
 from backend.routers import global_market as global_market_router
 from backend.routers import analyst_ratings as analyst_ratings_router
+from backend.routers import market as market_router
 from backend.scheduler import start_scheduler, stop_scheduler, check_and_catchup
 
 app = FastAPI(title="台股選股工具 API", version="1.0.0")
@@ -27,6 +28,7 @@ app.include_router(chips_router.router)
 app.include_router(calendar_router.router)
 app.include_router(global_market_router.router)
 app.include_router(analyst_ratings_router.router)
+app.include_router(market_router.router)
 
 def _migrate_watchlist_owner():
     from backend.database import engine

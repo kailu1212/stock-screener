@@ -286,3 +286,39 @@ def test_list_tag_stocks_empty_for_unknown_tag(seed_tagged, db_session):
         db=db_session,
     )
     assert result == []
+
+
+def test_treemap_endpoint_returns_aggregated_tags(seed_tagged, client):
+    resp = client.get("/market/treemap?period=1d&min_members=1")
+    assert resp.status_code == 200
+    body = resp.json()
+    assert body["period"] == "1d"
+    assert body["as_of"] == "2026-06-02"
+    tags = body["tags"]
+    # 依 total_market_cap 排序：AI伺服器（市值合 ≈ 31 萬億元級） > 光學鏡頭
+    assert tags[0]["tag"] == "AI伺服器"
+    assert tags[0]["member_count"] == 3
+    # top_holdings 結構
+    assert "top_holdings" in tags[0]
+    assert isinstance(tags[0]["top_holdings"], list)
+
+
+def test_treemap_endpoint_min_members_filter(seed_tagged, client):
+    resp = client.get("/market/treemap?period=1d&min_members=3")
+    assert resp.status_code == 200
+    tags = resp.json()["tags"]
+    # 光學鏡頭被過濾
+    assert [t["tag"] for t in tags] == ["AI伺服器"]
+
+
+def test_treemap_endpoint_invalid_period_returns_400(seed_tagged, client):
+    resp = client.get("/market/treemap?period=lol&min_members=1")
+    assert resp.status_code == 400
+    assert "period" in resp.json()["detail"]
+
+
+def test_treemap_endpoint_default_min_members_is_5(seed_tagged, client):
+    """default min_members=5 應該濾掉 3 檔的 AI伺服器 + 2 檔的光學鏡頭。"""
+    resp = client.get("/market/treemap?period=1d")
+    assert resp.status_code == 200
+    assert resp.json()["tags"] == []
