@@ -2,6 +2,7 @@
 from datetime import date
 
 import pytest
+from sqlalchemy import text as sa_text
 
 from backend.models import Stock, StockPrice, StockTag
 
@@ -73,7 +74,7 @@ def test_period_start_1m_is_20_trading_days_back(seed_long_calendar, db_session)
     result = period_start("1m", end, db_session)
     # 確認 result 與 end 中間正好有 20 個交易日（含 result 不含 end）
     n = db_session.execute(
-        __import__('sqlalchemy').text(
+        sa_text(
             "SELECT COUNT(DISTINCT date) FROM stock_prices WHERE date > :s AND date <= :e"
         ),
         {"s": result, "e": end},
@@ -87,7 +88,6 @@ def test_period_start_ytd_is_first_trading_day_of_year(seed_long_calendar, db_se
     result = period_start("ytd", end, db_session)
     assert result.year == end.year
     # 確認 result 之前同年內無更早的交易日
-    from sqlalchemy import text as sa_text
     earlier = db_session.execute(
         sa_text(
             "SELECT MIN(date) FROM stock_prices "
