@@ -2,6 +2,7 @@ import { useState, useEffect } from 'react';
 import { useParams, useSearchParams, useNavigate } from 'react-router-dom';
 import { PeriodSwitcher, PERIOD_OPTIONS } from '../components/treemap/PeriodSwitcher';
 import { TagStocksTable } from '../components/treemap/TagStocksTable';
+import { Disclaimer } from '../components/treemap/Disclaimer';
 import { treemapApi } from '../api/treemap';
 import type { TagStocksResponse } from '../types/treemap';
 
@@ -58,6 +59,7 @@ export function TagDetail() {
           )}
         </>
       )}
+      <Disclaimer />
     </div>
   );
 }

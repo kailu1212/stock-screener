@@ -2,6 +2,7 @@ import { useState, useEffect } from 'react';
 import { useSearchParams, useNavigate } from 'react-router-dom';
 import { PeriodSwitcher, PERIOD_OPTIONS } from '../components/treemap/PeriodSwitcher';
 import { TreemapChart } from '../components/treemap/TreemapChart';
+import { Disclaimer } from '../components/treemap/Disclaimer';
 import { treemapApi } from '../api/treemap';
 import type { TreemapResponse } from '../types/treemap';
 
@@ -51,6 +52,7 @@ export function MarketFocus() {
           </div>
         </>
       )}
+      <Disclaimer />
     </div>
   );
 }
