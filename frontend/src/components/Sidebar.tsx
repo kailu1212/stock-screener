@@ -56,6 +56,7 @@ export function Sidebar() {
     { to: '/sectors',         icon: '🔥', label: '強勢族群' },
     { to: '/watchlist',       icon: '⭐', label: '觀察清單' },
     { to: '/global',          icon: '🌐', label: '全球觀測' },
+    { to: '/market/focus',    icon: '🗺️', label: '市場焦點' },
     { to: '/calendar',        icon: '📅', label: '台股行事歷' },
   ];
 

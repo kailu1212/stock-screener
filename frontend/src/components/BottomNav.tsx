@@ -7,6 +7,7 @@ const tabs = [
   { to: '/sectors',         icon: '🔥', label: '族群' },
   { to: '/watchlist',       icon: '⭐', label: '觀察' },
   { to: '/global',          icon: '🌐', label: '全球' },
+  { to: '/market/focus',    icon: '🗺️', label: '焦點' },
   { to: '/calendar',        icon: '📅', label: '行事歷' },
 ];
 

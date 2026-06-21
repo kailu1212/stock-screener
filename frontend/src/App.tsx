@@ -10,6 +10,7 @@ import { SectorStrength } from './pages/SectorStrength';
 import { CalendarPage } from './pages/CalendarPage';
 import { GlobalMarket } from './pages/GlobalMarket';
 import { ForeignRatings } from './pages/ForeignRatings';
+import { MarketFocus } from './pages/MarketFocus';
 
 function MobileSearchBar() {
   const location = useLocation();
@@ -42,6 +43,7 @@ export default function App() {
               <Route path="/calendar" element={<CalendarPage />} />
               <Route path="/global" element={<GlobalMarket />} />
               <Route path="/foreign-ratings" element={<ForeignRatings />} />
+              <Route path="/market/focus" element={<MarketFocus />} />
             </Routes>
           </div>
         </main>
