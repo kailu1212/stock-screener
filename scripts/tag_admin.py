@@ -30,6 +30,8 @@ import tempfile
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(__file__)))
 
+from sqlalchemy.exc import NoResultFound
+
 from backend.database import SessionLocal
 from backend.services import tag_admin_service as svc
 from backend.services.tag_normalize import find_alias_candidates
@@ -66,7 +68,11 @@ def cmd_search(args, db):
 
 
 def cmd_lock(args, db):
-    svc.lock_symbol(args.symbol, db)
+    try:
+        svc.lock_symbol(args.symbol, db)
+    except NoResultFound:
+        print(f"✗ {args.symbol} 不存在")
+        return
     svc.log_admin_action(f"lock {args.symbol}", "", db)
     if not args.dry_run:
         db.commit()
@@ -74,7 +80,11 @@ def cmd_lock(args, db):
 
 
 def cmd_unlock(args, db):
-    svc.unlock_symbol(args.symbol, db)
+    try:
+        svc.unlock_symbol(args.symbol, db)
+    except NoResultFound:
+        print(f"✗ {args.symbol} 不存在")
+        return
     svc.log_admin_action(f"unlock {args.symbol}", "", db)
     if not args.dry_run:
         db.commit()
@@ -82,19 +92,18 @@ def cmd_unlock(args, db):
 
 
 def cmd_add(args, db):
-    # 顯示當前 tag 集合並確認
-    current = {t.tag for t in svc.list_tags(args.symbol, db)}
     print(f"{args.symbol} 將新增 tag: {args.tag}")
     if not _confirm("確認套用?", args.yes):
         print("取消")
         return
 
     added = svc.add_tag(args.symbol, args.tag, db, lock=args.lock)
-    svc.log_admin_action(
-        f"add {args.symbol} {args.tag}",
-        f"lock={args.lock}, new={added}",
-        db,
-    )
+    if added:
+        svc.log_admin_action(
+            f"add {args.symbol} {args.tag}",
+            f"lock={args.lock}",
+            db,
+        )
     if not args.dry_run:
         db.commit()
     if added:
@@ -154,7 +163,11 @@ def cmd_edit(args, db):
         tmp_path = f.name
 
     try:
-        subprocess.run([editor, tmp_path], check=True)
+        try:
+            subprocess.run([editor, tmp_path], check=True)
+        except FileNotFoundError:
+            print(f"✗ EDITOR 找不到: {editor}（請設定環境變數 $EDITOR）")
+            return
         with open(tmp_path, encoding="utf-8") as f:
             new_tags = [
                 line.strip() for line in f
@@ -348,7 +361,9 @@ def build_parser() -> argparse.ArgumentParser:
     sp.set_defaults(func=cmd_alias_merge)
 
     sp = sub_alias.add_parser(
-        "suggest", help="Bootstrap: 找出疑似同義 tag 對，互動確認", parents=[_common]
+        "suggest",
+        help="Bootstrap: 找出疑似同義 tag 對，互動確認（--yes 會一次接受所有候選，建議先用 --dry-run 預覽）",
+        parents=[_common],
     )
     sp.set_defaults(func=cmd_alias_suggest)
 
