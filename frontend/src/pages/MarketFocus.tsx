@@ -1,6 +1,7 @@
 import { useState, useEffect } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import { PeriodSwitcher, PERIOD_OPTIONS } from '../components/treemap/PeriodSwitcher';
+import { TreemapChart } from '../components/treemap/TreemapChart';
 import { treemapApi } from '../api/treemap';
 import type { TreemapResponse } from '../types/treemap';
 
@@ -42,17 +43,12 @@ export function MarketFocus() {
           <div className="text-xs text-gray-500 mb-3">
             as_of: {data.as_of}　period: {data.period}　tags: {data.tags.length}
           </div>
-          <ul className="space-y-1">
-            {data.tags.slice(0, 30).map(t => (
-              <li key={t.tag} className="text-sm text-gray-300">
-                <span className="font-mono text-[#7c83fd]">{t.tag}</span>
-                <span className="text-gray-500 ml-2">成員 {t.member_count}</span>
-                <span className={`ml-2 ${t.return_pct == null ? 'text-gray-500' : t.return_pct >= 0 ? 'text-red-400' : 'text-green-400'}`}>
-                  {t.return_pct == null ? '-' : `${t.return_pct >= 0 ? '+' : ''}${t.return_pct.toFixed(2)}%`}
-                </span>
-              </li>
-            ))}
-          </ul>
+          <div className="w-full" style={{ height: 'calc(100vh - 200px)', minHeight: 420 }}>
+            <TreemapChart tags={data.tags} onTagClick={(tag) => {
+              // Task 5 會接到 /market/focus/:tag；目前先 console.log 驗證
+              console.log('tag clicked:', tag);
+            }} />
+          </div>
         </>
       )}
     </div>
