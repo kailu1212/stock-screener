@@ -35,7 +35,6 @@ interface ContentProps {
   return_pct?: number | null;
 }
 
-const TEXT_SHADOW = 'drop-shadow(0 1px 3px rgba(0,0,0,0.9))';
 
 function TreemapCell(props: ContentProps) {
   const { x = 0, y = 0, width = 0, height = 0, tag, return_pct } = props;
@@ -64,7 +63,7 @@ function TreemapCell(props: ContentProps) {
           fill="#ffffff"
           fontSize={tagFontSize}
           fontWeight="600"
-          style={{ pointerEvents: 'none', userSelect: 'none', filter: TEXT_SHADOW }}
+          style={{ pointerEvents: 'none', userSelect: 'none' }}
         >
           {tag}
         </text>
@@ -77,7 +76,7 @@ function TreemapCell(props: ContentProps) {
           dominantBaseline="middle"
           fill="rgba(255,255,255,0.85)"
           fontSize={pctFontSize}
-          style={{ pointerEvents: 'none', userSelect: 'none', filter: TEXT_SHADOW }}
+          style={{ pointerEvents: 'none', userSelect: 'none' }}
         >
           {fmtPct(return_pct ?? null)}
         </text>
