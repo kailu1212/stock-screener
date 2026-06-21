@@ -1,5 +1,7 @@
+import { useState } from 'react';
 import { Treemap, ResponsiveContainer } from 'recharts';
 import type { TreemapTag } from '../../types/treemap';
+import { TagTooltip } from './TagTooltip';
 
 export function pctToColor(pct: number | null): string {
   if (pct == null) return '#2a2a4a';
@@ -18,11 +20,9 @@ function fmtPct(v: number | null): string {
 interface RechartsTreemapNode {
   name: string;
   size: number;
-  // 自訂欄位（我們塞給 recharts，再從 content callback 讀回）
   tag: string;
   return_pct: number | null;
   member_count: number;
-  // recharts TreemapDataType 要求 index signature
   [key: string]: unknown;
 }
 
@@ -31,18 +31,13 @@ interface ContentProps {
   y?: number;
   width?: number;
   height?: number;
-  name?: string;
-  // recharts 把整個 data row 的所有 key 都展平傳進來
   tag?: string;
   return_pct?: number | null;
-  size?: number;
 }
 
 function TreemapCell(props: ContentProps) {
   const { x = 0, y = 0, width = 0, height = 0, tag, return_pct } = props;
   const fill = pctToColor(return_pct ?? null);
-
-  // 太小的格子不畫文字，避免雜訊
   const showLabel = width > 56 && height > 28;
   const showPct = width > 80 && height > 40;
 
@@ -83,7 +78,13 @@ interface TreemapChartProps {
   onTagClick?: (tag: string) => void;
 }
 
+const TOOLTIP_OFFSET = 14;
+const TOOLTIP_WIDTH_APPROX = 240;
+
 export function TreemapChart({ tags, onTagClick }: TreemapChartProps) {
+  const [hoverTag, setHoverTag] = useState<TreemapTag | null>(null);
+  const [pos, setPos] = useState<{ x: number; y: number } | null>(null);
+
   const data: RechartsTreemapNode[] = tags.map(t => ({
     name: t.tag,
     size: Math.max(t.total_market_cap, 1),
@@ -92,20 +93,52 @@ export function TreemapChart({ tags, onTagClick }: TreemapChartProps) {
     member_count: t.member_count,
   }));
 
+  const tagByName = new Map(tags.map(t => [t.tag, t]));
+
   return (
-    <ResponsiveContainer width="100%" height="100%">
-      <Treemap
-        data={data}
-        dataKey="size"
-        nameKey="name"
-        stroke="#0f0f1e"
-        isAnimationActive={false}
-        content={<TreemapCell />}
-        onClick={(node: unknown) => {
-          const tag = (node as { tag?: string } | undefined)?.tag;
-          if (tag && onTagClick) onTagClick(tag);
-        }}
-      />
-    </ResponsiveContainer>
+    <div
+      className="w-full h-full relative"
+      onMouseMove={(e) => setPos({ x: e.clientX, y: e.clientY })}
+      onMouseLeave={() => { setHoverTag(null); setPos(null); }}
+    >
+      <ResponsiveContainer width="100%" height="100%">
+        <Treemap
+          data={data}
+          dataKey="size"
+          nameKey="name"
+          stroke="#0f0f1e"
+          isAnimationActive={false}
+          content={<TreemapCell />}
+          onMouseEnter={(node: unknown) => {
+            const t = (node as { tag?: string } | undefined)?.tag;
+            if (t) {
+              const full = tagByName.get(t);
+              if (full) setHoverTag(full);
+            }
+          }}
+          onMouseLeave={() => setHoverTag(null)}
+          onClick={(node: unknown) => {
+            const t = (node as { tag?: string } | undefined)?.tag;
+            if (t && onTagClick) onTagClick(t);
+          }}
+        />
+      </ResponsiveContainer>
+
+      {hoverTag && pos && (
+        <div
+          style={{
+            position: 'fixed',
+            left:
+              pos.x + TOOLTIP_WIDTH_APPROX + TOOLTIP_OFFSET > window.innerWidth
+                ? pos.x - TOOLTIP_WIDTH_APPROX - TOOLTIP_OFFSET / 2
+                : pos.x + TOOLTIP_OFFSET,
+            top: pos.y + TOOLTIP_OFFSET,
+            zIndex: 9999,
+          }}
+        >
+          <TagTooltip tag={hoverTag} />
+        </div>
+      )}
+    </div>
   );
 }
