@@ -31,28 +31,33 @@ export function MarketFocus() {
   };
 
   return (
-    <div className="p-4 h-full overflow-auto">
-      <div className="flex items-center justify-between mb-4 flex-wrap gap-2">
-        <h1 className="text-xl font-bold text-white">市場焦點</h1>
+    <div className="flex flex-col h-full overflow-hidden">
+      {/* Header */}
+      <div className="flex items-center justify-between px-4 pt-3 pb-2 flex-wrap gap-2 flex-shrink-0">
+        <div className="flex items-baseline gap-3">
+          <h1 className="text-lg font-bold text-white">市場焦點</h1>
+          {data && (
+            <span className="text-xs text-gray-500">資料日期：{data.as_of}</span>
+          )}
+        </div>
         <PeriodSwitcher value={period} onChange={handlePeriodChange} />
       </div>
 
-      {error && <div className="text-red-400 text-sm mb-2">載入失敗：{error}</div>}
-      {!data && !error && <div className="text-gray-400 text-sm">載入中…</div>}
+      {error && <div className="px-4 text-red-400 text-sm mb-2">載入失敗：{error}</div>}
+      {!data && !error && <div className="px-4 text-gray-400 text-sm">載入中…</div>}
 
+      {/* Treemap — 填滿剩餘空間 */}
       {data && (
-        <>
-          <div className="text-xs text-gray-500 mb-3">
-            as_of: {data.as_of}　period: {data.period}　tags: {data.tags.length}
-          </div>
-          <div className="w-full" style={{ height: 'calc(100vh - 200px)', minHeight: 420 }}>
-            <TreemapChart tags={data.tags} onTagClick={(tag) => {
-              navigate(`/market/focus/${encodeURIComponent(tag)}?period=${period}`);
-            }} />
-          </div>
-        </>
+        <div className="flex-1 px-3 pb-1 min-h-0">
+          <TreemapChart tags={data.tags} onTagClick={(tag) => {
+            navigate(`/market/focus/${encodeURIComponent(tag)}?period=${period}`);
+          }} />
+        </div>
       )}
-      <Disclaimer />
+
+      <div className="px-4 flex-shrink-0">
+        <Disclaimer />
+      </div>
     </div>
   );
 }

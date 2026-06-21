@@ -4,12 +4,12 @@ import type { TreemapTag } from '../../types/treemap';
 import { TagTooltip } from './TagTooltip';
 
 export function pctToColor(pct: number | null): string {
-  if (pct == null) return '#2a2a4a';
-  if (pct <= -5) return '#0a4a2a';
-  if (pct <= -2) return '#2a7050';
-  if (pct <  2)  return '#3a3a5a';
-  if (pct <  5)  return '#a04050';
-  return '#c02030';
+  if (pct == null) return '#36365a';
+  if (pct <= -5) return '#1a6b38';
+  if (pct <= -2) return '#2d8a52';
+  if (pct <  2)  return '#585878';
+  if (pct <  5)  return '#b84060';
+  return '#d42040';
 }
 
 function fmtPct(v: number | null): string {
@@ -35,23 +35,36 @@ interface ContentProps {
   return_pct?: number | null;
 }
 
+const TEXT_SHADOW = 'drop-shadow(0 1px 3px rgba(0,0,0,0.9))';
+
 function TreemapCell(props: ContentProps) {
   const { x = 0, y = 0, width = 0, height = 0, tag, return_pct } = props;
   const fill = pctToColor(return_pct ?? null);
-  const showLabel = width > 56 && height > 28;
-  const showPct = width > 80 && height > 40;
+  const showLabel = width > 52 && height > 26;
+  const showPct = width > 72 && height > 44;
+  const tagFontSize = Math.min(14, Math.max(10, Math.floor(width / 7)));
+  const pctFontSize = Math.min(12, Math.max(9, Math.floor(width / 8)));
 
   return (
-    <g>
-      <rect x={x} y={y} width={width} height={height} fill={fill} stroke="#0f0f1e" strokeWidth={1} />
+    <g style={{ cursor: 'pointer' }}>
+      <rect
+        x={x + 0.5} y={y + 0.5}
+        width={width - 1} height={height - 1}
+        fill={fill}
+        stroke="rgba(0,0,0,0.35)"
+        strokeWidth={1}
+        rx={2}
+      />
       {showLabel && (
         <text
           x={x + width / 2}
-          y={showPct ? y + height / 2 - 6 : y + height / 2 + 4}
+          y={showPct ? y + height / 2 - 5 : y + height / 2 + 5}
           textAnchor="middle"
+          dominantBaseline="middle"
           fill="#ffffff"
-          fontSize={Math.min(13, Math.floor(width / 6))}
-          style={{ pointerEvents: 'none', userSelect: 'none' }}
+          fontSize={tagFontSize}
+          fontWeight="600"
+          style={{ pointerEvents: 'none', userSelect: 'none', filter: TEXT_SHADOW }}
         >
           {tag}
         </text>
@@ -59,12 +72,12 @@ function TreemapCell(props: ContentProps) {
       {showPct && (
         <text
           x={x + width / 2}
-          y={y + height / 2 + 10}
+          y={y + height / 2 + pctFontSize + 4}
           textAnchor="middle"
-          fill="#ffffff"
-          fontSize={Math.min(11, Math.floor(width / 7))}
-          opacity={0.9}
-          style={{ pointerEvents: 'none', userSelect: 'none' }}
+          dominantBaseline="middle"
+          fill="rgba(255,255,255,0.85)"
+          fontSize={pctFontSize}
+          style={{ pointerEvents: 'none', userSelect: 'none', filter: TEXT_SHADOW }}
         >
           {fmtPct(return_pct ?? null)}
         </text>
@@ -97,7 +110,7 @@ export function TreemapChart({ tags, onTagClick }: TreemapChartProps) {
 
   return (
     <div
-      className="w-full h-full relative"
+      className="w-full h-full relative rounded-lg overflow-hidden"
       onMouseMove={(e) => setPos({ x: e.clientX, y: e.clientY })}
       onMouseLeave={() => { setHoverTag(null); setPos(null); }}
     >
