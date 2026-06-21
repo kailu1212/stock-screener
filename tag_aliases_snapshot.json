@@ -1,0 +1,202 @@
+[
+  {
+    "alias": "5G 基地台",
+    "canonical": "5G基地台"
+  },
+  {
+    "alias": "5G 基建",
+    "canonical": "5G基建"
+  },
+  {
+    "alias": "5G 射頻",
+    "canonical": "5G射頻"
+  },
+  {
+    "alias": "5G 小基地台",
+    "canonical": "5G小基地台"
+  },
+  {
+    "alias": "5G 應用",
+    "canonical": "5G應用"
+  },
+  {
+    "alias": "5G 濾波器",
+    "canonical": "5G濾波器"
+  },
+  {
+    "alias": "5G 通訊",
+    "canonical": "5G通訊"
+  },
+  {
+    "alias": "800G 光模組",
+    "canonical": "800G光模組"
+  },
+  {
+    "alias": "AI 交換器",
+    "canonical": "AI交換器"
+  },
+  {
+    "alias": "AI 伺服器",
+    "canonical": "AI伺服器"
+  },
+  {
+    "alias": "AI 伺服器散熱",
+    "canonical": "AI伺服器散熱"
+  },
+  {
+    "alias": "AI 伺服器電源",
+    "canonical": "AI伺服器電源"
+  },
+  {
+    "alias": "AI 應用",
+    "canonical": "AI應用"
+  },
+  {
+    "alias": "AI 手機",
+    "canonical": "AI手機"
+  },
+  {
+    "alias": "AI 攝影",
+    "canonical": "AI攝影"
+  },
+  {
+    "alias": "AI 散熱",
+    "canonical": "AI散熱"
+  },
+  {
+    "alias": "AI 數據中心",
+    "canonical": "AI數據中心"
+  },
+  {
+    "alias": "AI 數據治理",
+    "canonical": "AI數據治理"
+  },
+  {
+    "alias": "AI 晶片",
+    "canonical": "AI晶片"
+  },
+  {
+    "alias": "AI 晶片測試",
+    "canonical": "AI晶片測試"
+  },
+  {
+    "alias": "AI 硬體",
+    "canonical": "AI硬體"
+  },
+  {
+    "alias": "AI 邊緣運算",
+    "canonical": "AI邊緣運算"
+  },
+  {
+    "alias": "AI 電力",
+    "canonical": "AI電力"
+  },
+  {
+    "alias": "ASIC 設計",
+    "canonical": "ASIC設計"
+  },
+  {
+    "alias": "ESG 永續",
+    "canonical": "ESG永續"
+  },
+  {
+    "alias": "HDI 板",
+    "canonical": "HDI板"
+  },
+  {
+    "alias": "IC 測試",
+    "canonical": "IC測試"
+  },
+  {
+    "alias": "IC 設計",
+    "canonical": "IC設計"
+  },
+  {
+    "alias": "IC 載板",
+    "canonical": "IC載板"
+  },
+  {
+    "alias": "IP 授權",
+    "canonical": "IP授權"
+  },
+  {
+    "alias": "Ky 公司",
+    "canonical": "KY 公司"
+  },
+  {
+    "alias": "LED 封裝",
+    "canonical": "LED封裝"
+  },
+  {
+    "alias": "LED 模組",
+    "canonical": "LED模組"
+  },
+  {
+    "alias": "LED 驅動",
+    "canonical": "LED驅動"
+  },
+  {
+    "alias": "LED 驅動 IC",
+    "canonical": "LED驅動IC"
+  },
+  {
+    "alias": "Nike 供應鏈",
+    "canonical": "Nike供應鏈"
+  },
+  {
+    "alias": "OLED 面板",
+    "canonical": "OLED面板"
+  },
+  {
+    "alias": "OLED 驅動",
+    "canonical": "OLED驅動"
+  },
+  {
+    "alias": "PCB 材料",
+    "canonical": "PCB材料"
+  },
+  {
+    "alias": "PCB 測試",
+    "canonical": "PCB測試"
+  },
+  {
+    "alias": "PCB 測試板",
+    "canonical": "PCB測試板"
+  },
+  {
+    "alias": "SSD 主控",
+    "canonical": "SSD主控"
+  },
+  {
+    "alias": "工業 4.0",
+    "canonical": "工業4.0"
+  },
+  {
+    "alias": "生成式 AI",
+    "canonical": "生成式AI"
+  },
+  {
+    "alias": "車用 LED",
+    "canonical": "車用LED"
+  },
+  {
+    "alias": "電源管理 IC",
+    "canonical": "電源管理IC"
+  },
+  {
+    "alias": "顯示器驅動 IC",
+    "canonical": "顯示器驅動IC"
+  },
+  {
+    "alias": "顯示驅動 IC",
+    "canonical": "顯示驅動IC"
+  },
+  {
+    "alias": "高壓 IC",
+    "canonical": "高壓IC"
+  },
+  {
+    "alias": "高階 PCB",
+    "canonical": "高階PCB"
+  }
+]
