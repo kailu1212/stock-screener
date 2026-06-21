@@ -11,6 +11,7 @@ import { CalendarPage } from './pages/CalendarPage';
 import { GlobalMarket } from './pages/GlobalMarket';
 import { ForeignRatings } from './pages/ForeignRatings';
 import { MarketFocus } from './pages/MarketFocus';
+import { TagDetail } from './pages/TagDetail';
 
 function MobileSearchBar() {
   const location = useLocation();
@@ -44,6 +45,7 @@ export default function App() {
               <Route path="/global" element={<GlobalMarket />} />
               <Route path="/foreign-ratings" element={<ForeignRatings />} />
               <Route path="/market/focus" element={<MarketFocus />} />
+              <Route path="/market/focus/:tag" element={<TagDetail />} />
             </Routes>
           </div>
         </main>

@@ -1,5 +1,5 @@
 import { useState, useEffect } from 'react';
-import { useSearchParams } from 'react-router-dom';
+import { useSearchParams, useNavigate } from 'react-router-dom';
 import { PeriodSwitcher, PERIOD_OPTIONS } from '../components/treemap/PeriodSwitcher';
 import { TreemapChart } from '../components/treemap/TreemapChart';
 import { treemapApi } from '../api/treemap';
@@ -8,6 +8,7 @@ import type { TreemapResponse } from '../types/treemap';
 const VALID_PERIODS = new Set(PERIOD_OPTIONS.map(o => o.value));
 
 export function MarketFocus() {
+  const navigate = useNavigate();
   const [searchParams, setSearchParams] = useSearchParams();
   const rawPeriod = searchParams.get('period') ?? '1d';
   const period = VALID_PERIODS.has(rawPeriod) ? rawPeriod : '1d';
@@ -45,8 +46,7 @@ export function MarketFocus() {
           </div>
           <div className="w-full" style={{ height: 'calc(100vh - 200px)', minHeight: 420 }}>
             <TreemapChart tags={data.tags} onTagClick={(tag) => {
-              // Task 5 會接到 /market/focus/:tag；目前先 console.log 驗證
-              console.log('tag clicked:', tag);
+              navigate(`/market/focus/${encodeURIComponent(tag)}?period=${period}`);
             }} />
           </div>
         </>
