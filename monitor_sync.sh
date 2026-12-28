@@ -13,7 +13,7 @@ log() { echo "[$(date '+%Y-%m-%d %H:%M:%S')] $*" | tee -a "$LOG"; }
 ensure_backend() {
   if ! curl -sf "$API/health" >/dev/null 2>&1; then
     log "Backend not responding — restarting..."
-    docker compose -f /Users/lyon/Documents/vscode/stock-screener/docker-compose.yml restart backend
+    docker compose -f $(dirname "$0")/docker-compose.yml restart backend
     sleep 10
   fi
 }
